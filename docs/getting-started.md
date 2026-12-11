@@ -231,14 +231,22 @@ For browser-initiated requests — admin modules, action button tabs and modals 
 the resolver:
 
 ```go
-shop, err := sdk.Resolver().ResolveFromQuery(r.Context(), r)
+launch, err := sdk.Resolver().ResolveAdminLaunch(r.Context(), r)
+if err != nil {
+    http.Error(w, "Invalid Shopware launch", http.StatusUnauthorized)
+    return
+}
+shop := launch.Shop
 ```
+
+Use the verified shop for shop-only pages. For a personal action, also require a
+verified administrator. [Administrator identity](../resolver/README.md#administrator-identity-on-signed-get-requests)
 
 Besides the HMAC, this enforces `app.Config.QueryPolicy`: the signed `timestamp`
 must be recent (5 minutes by default) and the shop must be active. Without the
 freshness check a leaked signed URL would authenticate forever, since replaying
 the same query reproduces the same valid signature. Shopware sends `timestamp` in
 all documented signed-query flows; if you own a flow that omits it, opt out for
-that route with `ResolveFromQueryWithPolicy` (or `GetRequestVerifierWithPolicy` in
+that route with `ResolveAdminLaunchWithPolicy` (or `GetRequestVerifierWithPolicy` in
 Gin) rather than globally. See
 [Replay Protection](../SECURITY.md#replay-protection).

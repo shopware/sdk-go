@@ -231,6 +231,37 @@ func handler(c *gin.Context) {
 }
 ```
 
+### Signed Admin pages
+
+Register `AdminLaunchMiddleware` on a page that can work with the verified shop
+alone. It uses the SDK's configured query policy. A shop-only handler reads
+`GetShop(c)`, including when the page opens from a development build.
+
+```go
+router.GET("/admin/overview", ginintegration.AdminLaunchMiddleware(sdk, logger), overview)
+```
+
+A handler that acts for a person must read the request's verified launch and
+require a nonempty administrator ID.
+
+```go
+launch, ok := ginintegration.GetAdminLaunch(c)
+if !ok {
+    c.AbortWithStatus(http.StatusUnauthorized)
+    return
+}
+userID, err := launch.AdminUserID()
+if err != nil || userID == "" {
+    c.AbortWithStatus(http.StatusForbidden)
+    return
+}
+// Perform the action for userID within launch.Shop.ShopID.
+```
+
+`GetRequestVerifier` and `GetRequestVerifierWithPolicy` also populate both
+context helpers. These existing entry points reject an unverified, nonempty
+administrator claim before calling the handler.
+
 ### GetVerifiedEvent
 
 Retrieves the verified webhook event:

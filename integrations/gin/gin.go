@@ -112,6 +112,7 @@ const (
 	defaultServerReadTimeout         = 15 * time.Second
 	defaultServerWriteTimeout        = 15 * time.Second
 	contextKeyShop            string = "shopware_shop"
+	contextKeyAdminLaunch     string = "shopware_admin_launch"
 	contextKeyVerified        string = "shopware_verified_event"
 	jsonKeyError              string = "error"
 )
@@ -406,7 +407,8 @@ func WebhookMiddleware(sdk *app.App, log *slog.Logger) gin.HandlerFunc {
 // (including the previous secret during a rotation grace window), the request
 // must be fresh, and the shop must be active.
 //
-// On successful verification, the shop is stored in the Gin context and can be retrieved using GetShop().
+// On success, GetShop returns the shop and GetAdminLaunch returns this request's
+// verified launch. A claimed administrator from an unsupported signer is rejected.
 //
 // Example usage:
 //
@@ -415,16 +417,7 @@ func WebhookMiddleware(sdk *app.App, log *slog.Logger) gin.HandlerFunc {
 //	    // Handle admin module request
 //	})
 func GetRequestVerifier(sdk *app.App, log *slog.Logger) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		shop, err := sdk.Resolver().ResolveFromQuery(c.Request.Context(), c.Request)
-		if err != nil {
-			abortWithQueryError(c, err, log)
-			return
-		}
-
-		c.Set(contextKeyShop, shop)
-		c.Next()
-	}
+	return GetRequestVerifierWithPolicy(sdk, log, sdk.Resolver().QueryPolicy())
 }
 
 // GetRequestVerifierWithPolicy behaves like GetRequestVerifier but applies an
@@ -435,14 +428,30 @@ func GetRequestVerifier(sdk *app.App, log *slog.Logger) gin.HandlerFunc {
 //	router.GET("/legacy", ginintegration.GetRequestVerifierWithPolicy(app, logger,
 //	    resolver.QueryPolicy{Timestamp: resolver.TimestampVerifyIfPresent}), handler)
 func GetRequestVerifierWithPolicy(sdk *app.App, log *slog.Logger, policy resolver.QueryPolicy) gin.HandlerFunc {
+	return adminLaunchVerifier(sdk, log, policy, true)
+}
+
+// AdminLaunchMiddleware authenticates a shop for an Admin page using the app's
+// query policy. A shop-only page may proceed even when the signer cannot
+// establish an administrator. Handlers acting for an administrator must use
+// GetAdminLaunch and require a nonempty AdminUserID without an error.
+func AdminLaunchMiddleware(sdk *app.App, log *slog.Logger) gin.HandlerFunc {
+	return adminLaunchVerifier(sdk, log, sdk.Resolver().QueryPolicy(), false)
+}
+
+func adminLaunchVerifier(sdk *app.App, log *slog.Logger, policy resolver.QueryPolicy, requireTrustedClaim bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		shop, err := sdk.Resolver().ResolveFromQueryWithPolicy(c.Request.Context(), c.Request, policy)
+		launch, err := sdk.Resolver().ResolveAdminLaunchWithPolicy(c.Request.Context(), c.Request, policy)
+		if err == nil && requireTrustedClaim {
+			_, err = launch.AdminUserID()
+		}
 		if err != nil {
 			abortWithQueryError(c, err, log)
 			return
 		}
 
-		c.Set(contextKeyShop, shop)
+		c.Set(contextKeyShop, launch.Shop)
+		c.Set(contextKeyAdminLaunch, launch)
 		c.Next()
 	}
 }
@@ -667,6 +676,13 @@ func GetShop(c *gin.Context) (*store.Shop, bool) {
 
 	s, ok := shop.(*store.Shop)
 	return s, ok
+}
+
+// GetAdminLaunch returns the launch verified by the signed GET middleware.
+func GetAdminLaunch(c *gin.Context) (*resolver.AdminLaunch, bool) {
+	value, _ := c.Get(contextKeyAdminLaunch)
+	launch, ok := value.(*resolver.AdminLaunch)
+	return launch, ok
 }
 
 // GetVerifiedEvent retrieves the verified webhook event from the Gin context

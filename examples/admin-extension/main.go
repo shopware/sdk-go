@@ -234,10 +234,9 @@ func createAuthToken(sdk *app.App, tokenMgr *auth.TokenManager, logger *slog.Log
 			slog.String("shop_id", c.Query("shop-id")),
 		)
 
-		// Resolve and verify shop from query parameters. The resolver applies
-		// the app's QueryPolicy, so this also enforces request freshness and
-		// rejects shops that are no longer active.
-		shop, err := sdk.Resolver().ResolveFromQuery(c.Request.Context(), c.Request)
+		// This token represents the shop. The launch's shop is available even
+		// when the Shopware version cannot establish an administrator.
+		launch, err := sdk.Resolver().ResolveAdminLaunch(c.Request.Context(), c.Request)
 		if err != nil {
 			logger.Warn("Failed to resolve shop for token generation",
 				slog.Any(keyError, err),
@@ -248,6 +247,7 @@ func createAuthToken(sdk *app.App, tokenMgr *auth.TokenManager, logger *slog.Log
 		}
 
 		// Generate a short-lived token for the admin iframe session
+		shop := launch.Shop
 		token, err := tokenMgr.Generate(shop.ShopID, shop.ShopURL, tokenDuration)
 		if err != nil {
 			logger.Error("Failed to generate token",

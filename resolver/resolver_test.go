@@ -870,7 +870,7 @@ func TestResolveFromRequest_PUT_UsesWebhookFlow(t *testing.T) {
 	assert.Equal(t, "product.updated", event.Data.Event)
 }
 
-func TestResolver_RemoveSignatureFromQuery_ParseError(t *testing.T) {
+func TestResolveFromQuery_RejectsMalformedEncoding(t *testing.T) {
 	r, shopStore := newTestResolver(t)
 
 	testShop := testutil.NewTestShop()
@@ -882,8 +882,7 @@ func TestResolver_RemoveSignatureFromQuery_ParseError(t *testing.T) {
 
 	_, err = r.ResolveFromQuery(context.Background(), req)
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "signature")
+	require.ErrorIs(t, err, sdkerrors.ErrInvalidRequest)
 }
 
 func TestResolver_ContextCancellation(t *testing.T) {
