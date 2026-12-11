@@ -48,50 +48,51 @@ go get github.com/shopware/sdk-go/clients/adminapi
 
 ## Quick Start with Gin (Recommended)
 
-The fastest way to get started is using the Gin integration:
+Set `SHOPWARE_APP_SECRET` to the secret from your app manifest. This example uses an in-memory shop store for local development.
 
 ```go
 package main
 
 import (
-    "log"
-    
-    "github.com/gin-gonic/gin"
-    ginintegration "github.com/shopware/sdk-go/integrations/gin"
-    "github.com/shopware/sdk-go/store"
+	"log"
+	"log/slog"
+	"net/http"
+	"os"
+
+	"github.com/gin-gonic/gin"
+	"github.com/shopware/sdk-go/app"
+	ginintegration "github.com/shopware/sdk-go/integrations/gin"
+	"github.com/shopware/sdk-go/store"
 )
 
 func main() {
-    // Setup store (in-memory for development, use SQLite/DynamoDB for production)
-    shopStore := store.NewInMemoryStore()
-    
-    // Create router
-    router := gin.Default()
-    
-    // Configure all Shopware endpoints with ONE line
-    err := ginintegration.Configure(router, ginintegration.Config{
-        AppName:         "MyApp",
-        AppSecret:       "your-app-secret-min-8-chars",
-        ConfirmationURL: "https://myapp.com/app/register/confirm",
-        ShopStore:       shopStore,
-        EnableCORS:      true,
-    })
-    if err != nil {
-        log.Fatal(err)
-    }
-    
-    // Add custom webhook handlers (automatically protected)
-    router.POST("/app/webhook/product", func(c *gin.Context) {
-        shop, _ := ginintegration.GetShop(c)
-        event, _ := ginintegration.GetVerifiedEvent(c)
-        
-        // Process your webhook
-        log.Printf("Processing product webhook for shop %s: %s", shop.ShopID, event.Data.Event)
-        
-        c.Status(204)
-    })
-    
-    log.Fatal(router.Run(":8080"))
+	sdk, err := app.New(app.Config{
+		AppName:         "MyApp",
+		AppSecret:       os.Getenv("SHOPWARE_APP_SECRET"),
+		ConfirmationURL: "https://myapp.example.com/app/register/confirm",
+		ShopStore:       store.NewInMemoryStore(),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	router := gin.Default()
+	logger := slog.Default()
+	if err := ginintegration.Configure(router, ginintegration.Config{App: sdk, Logger: logger, EnableCORS: true}); err != nil {
+		log.Fatal(err)
+	}
+	router.POST("/app/webhook/product", ginintegration.WebhookMiddleware(sdk, logger), func(c *gin.Context) {
+		shop, hasShop := ginintegration.GetShop(c)
+		event, hasEvent := ginintegration.GetVerifiedEvent(c)
+		if !hasShop || !hasEvent {
+			c.AbortWithStatus(http.StatusInternalServerError)
+			return
+		}
+		logger.Info("Product webhook", "shop_id", shop.ShopID, "event", event.Data.Event)
+		c.Status(http.StatusNoContent)
+	})
+
+	log.Fatal(router.Run(":8080"))
 }
 ```
 
@@ -101,8 +102,8 @@ func main() {
 - `POST /app/activate` - App activation webhook
 - `POST /app/deactivate` - App deactivation webhook
 - `POST /app/delete` - App deletion webhook
-- Signature verification for all routes
-- Response signing
+- Signature verification on the built-in routes
+- Signed lifecycle webhook responses
 - CORS support (optional)
 
 ## Without Gin

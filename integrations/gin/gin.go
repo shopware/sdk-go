@@ -156,8 +156,9 @@ func (w *responseBodyWriter) flush() {
 //   - POST /app/activate - App activation webhook
 //   - POST /app/deactivate - App deactivation webhook
 //   - POST /app/delete - App deletion webhook
-//   - Signature verification middleware for all base-path routes
-//   - Response signing middleware
+//   - Request verification on the built-in routes and response signing for lifecycle webhooks
+//
+// Attach WebhookMiddleware or AdminLaunchMiddleware when registering a custom route.
 //
 // Example:
 //
@@ -257,8 +258,7 @@ func registerRoutes(group *gin.RouterGroup, sdk *app.App, log *slog.Logger, base
 	registerRegistrationRoutes(group, sdk, log, basePath)
 	registerLifecycleRoutes(group, sdk, log)
 
-	// All other routes under the base path require signature verification and response signing
-	// Users can add their own routes with signature verification middleware
+	// Middleware registered on this group only applies to subsequent routes in the group.
 	group.Use(signatureVerificationMiddleware(sdk, log, basePath))
 }
 

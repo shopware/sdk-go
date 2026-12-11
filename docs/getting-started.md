@@ -25,37 +25,48 @@ latest patch release of your line — see the recommended patch under
 
 ## Gin Quick Start
 
+Set `SHOPWARE_APP_SECRET` to the secret from your app manifest. This example uses an in-memory shop store for local development.
+
 ```go
 package main
 
 import (
 	"log"
+	"log/slog"
+	"net/http"
+	"os"
 
 	"github.com/gin-gonic/gin"
+	"github.com/shopware/sdk-go/app"
 	ginintegration "github.com/shopware/sdk-go/integrations/gin"
 	"github.com/shopware/sdk-go/store"
 )
 
 func main() {
-	router := gin.Default()
-
-	err := ginintegration.Configure(router, ginintegration.Config{
+	sdk, err := app.New(app.Config{
 		AppName:         "MyApp",
-		AppSecret:       "your-app-secret-min-8-chars",
+		AppSecret:       os.Getenv("SHOPWARE_APP_SECRET"),
 		ConfirmationURL: "https://myapp.example.com/app/register/confirm",
 		ShopStore:       store.NewInMemoryStore(),
-		EnableCORS:      true,
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	router.POST("/app/webhook/product", func(c *gin.Context) {
-		shop, _ := ginintegration.GetShop(c)
-		event, _ := ginintegration.GetVerifiedEvent(c)
-
-		log.Printf("product webhook for shop %s: %s", shop.ShopID, event.Data.Event)
-		c.Status(204)
+	router := gin.Default()
+	logger := slog.Default()
+	if err := ginintegration.Configure(router, ginintegration.Config{App: sdk, Logger: logger, EnableCORS: true}); err != nil {
+		log.Fatal(err)
+	}
+	router.POST("/app/webhook/product", ginintegration.WebhookMiddleware(sdk, logger), func(c *gin.Context) {
+		shop, hasShop := ginintegration.GetShop(c)
+		event, hasEvent := ginintegration.GetVerifiedEvent(c)
+		if !hasShop || !hasEvent {
+			c.AbortWithStatus(http.StatusInternalServerError)
+			return
+		}
+		logger.Info("Product webhook", "shop_id", shop.ShopID, "event", event.Data.Event)
+		c.Status(http.StatusNoContent)
 	})
 
 	log.Fatal(router.Run(":8080"))

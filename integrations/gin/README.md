@@ -4,9 +4,9 @@ This module connects the Shopware SDK for Go and the [Gin web framework](https:/
 
 ## Features
 
-- **Automatic endpoint configuration** - All Shopware app endpoints are set up with a single function call
-- **Signature verification** - Every incoming request is verified
-- **Response signing** - Responses are signed automatically
+- **Endpoint configuration** - Register the built-in registration and lifecycle endpoints with one call
+- **Signature verification** - Attach middleware to custom webhook and signed Admin routes
+- **Response signing** - Built-in lifecycle handlers and `WebhookMiddleware` sign webhook responses
 - **Lifecycle webhooks** - Built-in handlers for app activation, deactivation and deletion
 - **Context helpers** - Access the shop and the verified event in your handlers
 - **CORS support** - Optional CORS middleware
@@ -19,66 +19,51 @@ go get github.com/shopware/sdk-go/integrations/gin
 
 ## Quick Start
 
+Set `SHOPWARE_APP_SECRET` to the secret from your app manifest. This example uses an in-memory shop store for local development.
+
 ```go
 package main
 
 import (
-    "log/slog"
-    "os"
+	"log"
+	"log/slog"
+	"net/http"
+	"os"
 
-    "github.com/gin-gonic/gin"
-
-    ginintegration "github.com/shopware/sdk-go/integrations/gin"
-    "github.com/shopware/sdk-go/store"
+	"github.com/gin-gonic/gin"
+	"github.com/shopware/sdk-go/app"
+	ginintegration "github.com/shopware/sdk-go/integrations/gin"
+	"github.com/shopware/sdk-go/store"
 )
 
 func main() {
-    // Create a structured logger (stdlib log/slog)
-    log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-    
-    // Create store
-    shopStore := store.NewInMemoryStore()
-    
-    // Create Gin router
-    router := gin.Default()
-    
-    // Configure all Shopware app endpoints
-    err := ginintegration.Configure(router, ginintegration.Config{
-        AppName:         "MyApp",
-        AppSecret:       "my-app-secret-min-8-chars",
-        ConfirmationURL: "https://myapp.com/app/register/confirm",
-        ShopStore:       shopStore,
-        Logger:          log,
-        EnableCORS:      true,
-    })
-    if err != nil {
-        log.Error("failed to configure Shopware app", slog.Any("error", err))
-        os.Exit(1)
-    }
-    
-    // Add custom webhook handler
-    router.POST("/app/webhook/product", handleProductWebhook)
-    
-    router.Run(":8080")
-}
+	sdk, err := app.New(app.Config{
+		AppName:         "MyApp",
+		AppSecret:       os.Getenv("SHOPWARE_APP_SECRET"),
+		ConfirmationURL: "https://myapp.example.com/app/register/confirm",
+		ShopStore:       store.NewInMemoryStore(),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
 
-func handleProductWebhook(c *gin.Context) {
-    // Get shop from context (automatically set by middleware)
-    shop, exists := ginintegration.GetShop(c)
-    if !exists {
-        c.JSON(400, gin.H{"error": "Shop not found"})
-        return
-    }
-    
-    // Get verified webhook event
-    event, exists := ginintegration.GetVerifiedEvent(c)
-    if !exists {
-        c.JSON(400, gin.H{"error": "Event not found"})
-        return
-    }
-    
-    // Process webhook...
-    c.Status(204)
+	router := gin.Default()
+	logger := slog.Default()
+	if err := ginintegration.Configure(router, ginintegration.Config{App: sdk, Logger: logger, EnableCORS: true}); err != nil {
+		log.Fatal(err)
+	}
+	router.POST("/app/webhook/product", ginintegration.WebhookMiddleware(sdk, logger), func(c *gin.Context) {
+		shop, hasShop := ginintegration.GetShop(c)
+		event, hasEvent := ginintegration.GetVerifiedEvent(c)
+		if !hasShop || !hasEvent {
+			c.AbortWithStatus(http.StatusInternalServerError)
+			return
+		}
+		logger.Info("Product webhook", "shop_id", shop.ShopID, "event", event.Data.Event)
+		c.Status(http.StatusNoContent)
+	})
+
+	log.Fatal(router.Run(":8080"))
 }
 ```
 
@@ -97,13 +82,7 @@ When you call `Configure()`, the following endpoints are automatically set up:
 By default these paths use `BasePath`. If `RegistrationBasePath` is set,
 registration endpoints use that base path.
 
-All non-registration routes under the base paths automatically have:
-- Signature verification
-- Response signing
-- Shop context injection
-- Error handling
-
-Registration endpoints verify signatures internally and do not use response signing.
+Lifecycle handlers verify the request and sign the response. Registration handlers verify their own signatures. When registering a custom route on your router, attach the middleware for that route explicitly.
 
 ## Configuration Options
 
@@ -159,11 +138,10 @@ err = ginintegration.Configure(router, ginintegration.Config{
 
 ## Adding Custom Webhooks
 
-Custom webhook handlers automatically benefit from signature verification:
+Pass the same SDK instance you gave to `Configure`. The middleware verifies the webhook, supplies the shop and event, and signs the response.
 
 ```go
-// This route is automatically protected with signature verification
-router.POST("/app/webhook/custom", func(c *gin.Context) {
+router.POST("/app/webhook/custom", ginintegration.WebhookMiddleware(sdk, log), func(c *gin.Context) {
     // Get shop from context
     shop, exists := ginintegration.GetShop(c)
     if !exists {
@@ -192,22 +170,7 @@ router.POST("/app/webhook/custom", func(c *gin.Context) {
 
 ## Adding Action Button Handlers
 
-```go
-import "github.com/shopware/sdk-go/response"
-
-router.POST("/app/action/export-product", func(c *gin.Context) {
-    shop, exists := ginintegration.GetShop(c)
-    if !exists {
-        c.JSON(400, gin.H{"error": "Shop not found"})
-        return
-    }
-    
-    // Your action logic here...
-    
-    // Return response using helpers
-    c.JSON(200, response.NotificationSuccess("Product exported successfully"))
-})
-```
+For a signed action button POST, call `sdk.Resolver().ResolveFromPost(c.Request.Context(), c.Request)` and check its error before acting for the returned shop. The [response builders](../../docs/guide.md#response-builders) provide notifications and other action results.
 
 ## Context Helpers
 
