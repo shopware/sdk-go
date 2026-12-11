@@ -45,9 +45,8 @@ func RemoveSignatureFromQuery(query string) string {
 	return result
 }
 
-// PrepareQueryForSignature removes the signature parameter and returns the query string
-// with URL-decoded values while preserving the original parameter order.
-// Shopware signs the query string with decoded values in original order.
+// PrepareQueryForSignature prepares the decoded query used by registration.
+// For browser launches, use the resolver, which verifies Core's encoded URI query.
 func PrepareQueryForSignature(query string) string {
 	// First, remove the signature parameter while preserving order
 	queryWithoutSig := RemoveSignatureFromQuery(query)

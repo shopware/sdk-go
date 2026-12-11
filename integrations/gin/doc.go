@@ -30,12 +30,11 @@
 //
 // # Custom Webhook Handlers
 //
-//	router.POST("/app/webhook/product", func(c *gin.Context) {
-//	    shop, _ := ginintegration.GetShop(c)
-//	    event, _ := ginintegration.GetVerifiedEvent(c)
-//	    // Process webhook
-//	})
+// Use the same App instance for Configure and for the middleware on custom routes.
 //
-// All routes automatically include signature verification, response signing,
-// and proper error handling.
+//	router.POST("/app/webhook/product", ginintegration.WebhookMiddleware(sdk, logger), handleProduct)
+//
+// For a signed Admin page that can operate with a verified shop alone, use
+// AdminLaunchMiddleware. A handler that needs the administrator can obtain the
+// request's launch with GetAdminLaunch and check AdminUserID before acting.
 package gin

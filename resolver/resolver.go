@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -159,20 +160,18 @@ func (r *Resolver) ResolveFromQueryWithPolicy(
 	req *http.Request,
 	policy QueryPolicy,
 ) (*store.Shop, error) {
-	policy = policy.withDefaults()
+	launch, err := r.ResolveAdminLaunchWithPolicy(ctx, req, policy)
+	if err != nil {
+		return nil, err
+	}
+	if _, claimErr := launch.AdminUserID(); claimErr != nil {
+		return nil, claimErr
+	}
+	return launch.Shop, nil
+}
 
-	query := req.URL.Query()
-
+func (r *Resolver) verifyQueryShop(ctx context.Context, query url.Values, payload string, policy QueryPolicy) (*store.Shop, error) {
 	shopID := query.Get("shop-id")
-	if shopID == "" {
-		return nil, sdkerrors.NewMissingShopID()
-	}
-
-	sig := query.Get("shopware-shop-signature")
-	if sig == "" {
-		return nil, sdkerrors.NewMissingSignature()
-	}
-
 	shop, err := r.store.GetShopByID(ctx, shopID)
 	if err != nil {
 		if errors.Is(err, store.ErrShopNotFound) {
@@ -181,9 +180,12 @@ func (r *Resolver) ResolveFromQueryWithPolicy(
 		return nil, sdkerrors.NewStorageError("failed to look up shop", err)
 	}
 
-	queryForSignature := signature.PrepareQueryForSignature(req.URL.RawQuery)
-	if verifyErr := r.verifier.VerifyRegistration(sig, queryForSignature, shop.ShopSecret); verifyErr != nil {
-		if !r.verifyWithPreviousSecret(sig, queryForSignature, shop) {
+	if shop.ShopSecret == "" {
+		return nil, sdkerrors.NewVerificationFailed("shop signing secret is unavailable")
+	}
+	sig := query.Get(signatureParam)
+	if verifyErr := r.verifier.VerifyRegistration(sig, payload, shop.ShopSecret); verifyErr != nil {
+		if !r.verifyWithPreviousSecret(sig, payload, shop) {
 			return nil, sdkerrors.NewInvalidSignature("query signature verification failed")
 		}
 	}

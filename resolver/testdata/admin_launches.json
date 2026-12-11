@@ -1,0 +1,12 @@
+[
+  {
+    "version": "6.7.7.1",
+    "adminUserID": "",
+    "query": "view=Team%20overview&shop-id=test-shop-123&shop-url=https://shop.example.test&timestamp=1795707928&sw-version=6.7.7.1&app-version=1.0.0&in-app-purchases=&sw-context-language=2fbb5fe2e29a4d70aa5854ce7ce3e20b&sw-user-language=en-GB&shopware-shop-signature=86d430844a700c17ff24ef95e66ca70ef9f62b70bd6925345e639d4a08e657ff"
+  },
+  {
+    "version": "6.7.8.0",
+    "adminUserID": "11223344556677889900aabbccddeeff",
+    "query": "view=Team%20overview&shop-id=test-shop-123&shop-url=https://shop.example.test&timestamp=1795707928&sw-version=6.7.8.0&app-version=1.0.0&in-app-purchases=&sw-context-language=2fbb5fe2e29a4d70aa5854ce7ce3e20b&sw-user-language=en-GB&sw-user-id=11223344556677889900aabbccddeeff&shopware-shop-signature=fd3e7270025b4dc23ddfe31f1a85a8ec178070fa0060a52cd9b34d62ef52d2b5"
+  }
+]

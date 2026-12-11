@@ -75,7 +75,34 @@ func HandleAuthToken(sdk *app.App) gin.HandlerFunc {
 3. Verifies HMAC signature using shop's secret (falling back to the previous secret inside the rotation grace window)
 4. Checks the signed `timestamp` against the freshness window
 5. Rejects shops that are not active
-6. Returns verified shop or error
+6. Returns the verified shop. A nonempty administrator claim from an unrecognized signer produces an error on this API.
+
+### Administrator identity on signed GET requests
+
+Use `ResolveAdminLaunch` to read the shop and administrator for one launch. Forward
+the original encoded query with its field order intact. A shop-only page can use
+`launch.Shop` after verification succeeds.
+
+```go
+launch, err := sdk.Resolver().ResolveAdminLaunch(r.Context(), r)
+if err != nil {
+    http.Error(w, "Invalid Shopware launch", http.StatusUnauthorized)
+    return
+}
+userID, err := launch.AdminUserID()
+if err != nil || userID == "" {
+    http.Error(w, "A verified administrator is required", http.StatusForbidden)
+    return
+}
+// Perform the action for userID within launch.Shop.ShopID.
+```
+
+Stable Shopware 6.x releases from 6.7.8.0 onward supply the administrator from
+the Admin session. The version string on a development build cannot establish
+that behavior. An absent ID returns `("", nil)`. An ID from an older, development
+or unknown signer returns an empty ID and an error. Both cases leave the verified
+shop available through `ResolveAdminLaunch`. Use `ResolveAdminLaunchWithPolicy`
+for a route with its own freshness or shop-state settings.
 
 ### Query Policy (Freshness And Shop State)
 

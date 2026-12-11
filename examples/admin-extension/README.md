@@ -126,11 +126,11 @@ GET http://host.docker.internal:8085/api/auth/token${originalQuery}
 
 ```go
 // main.go - createAuthToken handler
-// SDK Resolver verifies signature and returns shop
-shop, err := sdk.Resolver().ResolveFromQuery(c.Request.Context(), c.Request)
+// The resolver verifies the launch for this shop.
+launch, err := sdk.Resolver().ResolveAdminLaunch(c.Request.Context(), c.Request)
 
 // Generate encrypted token with shop context (15 min validity)
-token, err := tokenMgr.Generate(shop.ShopID, shop.ShopURL, tokenDuration)
+token, err := tokenMgr.Generate(launch.Shop.ShopID, launch.Shop.ShopURL, tokenDuration)
 
 // Return token to frontend
 c.JSON(200, gin.H{
@@ -457,7 +457,7 @@ docker-compose up -d --build backend
 
 ## Security Deep Dive
 
-### 1. Signature Verification (Registration/Iframe Load)
+### 1. Signature Verification for an Iframe Load
 
 **What Shopware Signs:**
 ```
@@ -469,27 +469,9 @@ shop-id=abc&shop-url=https://shop.com&timestamp=1234&location-id=...&sw-version=
 signature = HMAC-SHA256(queryString, shopSecret)
 ```
 
-**SDK Resolver Verification:**
-```go
-// resolver/resolver.go
-func (r *Resolver) ResolveFromQuery(req *http.Request) (*store.Shop, error) {
-  shopID := req.URL.Query().Get("shop-id")
-  sig := req.URL.Query().Get("shopware-shop-signature")
-  
-  shop := r.store.GetShop(shopID)
-  
-  // Remove signature from query
-  queryWithoutSig := removeSignatureFromQuery(req.URL.RawQuery, sig)
-  
-  // Verify signature
-  expectedSig := HMAC_SHA256(queryWithoutSig, shop.ShopSecret)
-  if !constantTimeCompare(sig, expectedSig) {
-    return nil, errors.New("invalid signature")
-  }
-  
-  return shop, nil
-}
-```
+The example verifies the original signed query and issues a token for the shop.
+A feature that acts for a person must also use the verified administrator for
+that launch. [Resolver documentation](../../resolver/README.md#administrator-identity-on-signed-get-requests)
 
 **Why This Matters:**
 - Prevents unauthorized token requests
@@ -574,14 +556,14 @@ CREATE TABLE shops (
 func createAuthToken(sdk *app.App, tokenMgr *auth.TokenManager) gin.HandlerFunc {
   return func(c *gin.Context) {
     // Step 1: Verify signature via SDK Resolver
-    shop, err := sdk.Resolver().ResolveFromQuery(c.Request.Context(), c.Request)
+    launch, err := sdk.Resolver().ResolveAdminLaunch(c.Request.Context(), c.Request)
     if err != nil {
       c.JSON(401, gin.H{"error": "Invalid shop authentication"})
       return
     }
     
     // Step 2: Generate a short-lived encrypted token
-    token, err := tokenMgr.Generate(shop.ShopID, shop.ShopURL, tokenDuration)
+    token, err := tokenMgr.Generate(launch.Shop.ShopID, launch.Shop.ShopURL, tokenDuration)
     if err != nil {
       c.JSON(500, gin.H{"error": "Failed to generate token"})
       return
