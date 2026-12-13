@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -132,4 +134,49 @@ func TestAdminLaunchMiddlewareRequiresAnActiveShop(t *testing.T) {
 	response := doSignedGet(router, query)
 	require.Equal(t, http.StatusForbidden, response.Code)
 	assertErrorType(t, response.Body.Bytes(), sdkerrors.TypeShopNotActive)
+}
+
+// TestAdminLaunchMiddlewareRejectsReinterpretedQuery keeps a valid signature while
+// rewriting the query so a plain parser reads a forged administrator. Both
+// middlewares must answer 401 before a handler sees the request.
+func TestAdminLaunchMiddlewareRejectsReinterpretedQuery(t *testing.T) {
+	const (
+		realID   = "11111111111111111111111111111111"
+		forgedID = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	)
+	sdk := createTestApp(t)
+	shop := testutil.NewTestShop()
+	require.NoError(t, sdk.Store().UpdateShop(t.Context(), shop))
+	log := slog.New(slog.DiscardHandler)
+
+	base := "shop-id=" + shop.ShopID + "&sw-version=6.7.8.0&sw-user-language=en-GB"
+	withAdmin := testutil.SignedQuery(base+"&sw-user-id="+realID, shop.ShopSecret)
+	vectors := map[string]string{
+		"percent-encoded key": testutil.SignedQuery(base, shop.ShopSecret) + "&sw%2Duser%2Did=" + forgedID,
+		"folded administrator": strings.Replace(withAdmin, "&sw-user-id="+realID, "%26sw-user-id%3D"+realID, 1) +
+			"&sw%2Duser%2Did=" + forgedID,
+	}
+	middlewares := map[string]gin.HandlerFunc{
+		"GetRequestVerifier":    ginintegration.GetRequestVerifier(sdk, log),
+		"AdminLaunchMiddleware": ginintegration.AdminLaunchMiddleware(sdk, log),
+	}
+
+	for middlewareName, middleware := range middlewares {
+		router := gin.New()
+		router.GET("/custom", middleware, func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		for vectorName, query := range vectors {
+			t.Run(middlewareName+"/"+vectorName, func(t *testing.T) {
+				parsed, err := url.ParseQuery(query)
+				require.NoError(t, err)
+				require.Equal(t, forgedID, parsed.Get("sw-user-id"))
+
+				res := doSignedGet(router, query)
+				require.Equal(t, http.StatusUnauthorized, res.Code)
+				assertErrorType(t, res.Body.Bytes(), sdkerrors.TypeInvalidSignature)
+			})
+		}
+		t.Run(middlewareName+"/untampered", func(t *testing.T) {
+			assert.Equal(t, http.StatusNoContent, doSignedGet(router, withAdmin).Code)
+		})
+	}
 }

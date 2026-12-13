@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,4 +124,73 @@ func TestAdminLaunchRejectsInvalidUserID(t *testing.T) {
 	launch, err := r.ResolveAdminLaunch(t.Context(), req)
 	require.ErrorIs(t, err, sdkerrors.ErrInvalidRequest)
 	assert.Nil(t, launch)
+}
+
+// TestAdminLaunchRejectsReinterpretedQuery covers a signed launch whose query is
+// rewritten so that the signed bytes and the parsed fields disagree. Each tamper
+// keeps the original signature and leaves the parser reading a different
+// administrator. Verification must use the exact signed bytes and reject it.
+func TestAdminLaunchRejectsReinterpretedQuery(t *testing.T) {
+	t.Parallel()
+
+	const (
+		realID   = "11111111111111111111111111111111"
+		forgedID = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	)
+	tests := []struct {
+		name   string
+		realID string
+		tamper func(raw string) string
+	}{
+		{
+			name: "percent-encoded key adds an unsigned administrator",
+			tamper: func(raw string) string {
+				return raw + "&sw%2Duser%2Did=" + forgedID
+			},
+		},
+		{
+			name:   "signed administrator folded into the previous value",
+			realID: realID,
+			tamper: func(raw string) string {
+				folded := strings.Replace(raw, "&sw-user-id="+realID, "%26sw-user-id%3D"+realID, 1)
+				return folded + "&sw%2Duser%2Did=" + forgedID
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, shops := newTestResolver(t)
+			shop := testutil.NewTestShop()
+			require.NoError(t, shops.UpdateShop(t.Context(), shop))
+
+			query := "shop-id=" + shop.ShopID + "&sw-version=6.7.8.0&sw-user-language=en-GB"
+			if tt.realID != "" {
+				query += "&sw-user-id=" + tt.realID
+			}
+			signed := testutil.NewSignedQueryRequestAt("http://app.example.test/", query, shop.ShopSecret, time.Now())
+
+			// Control: the untouched launch verifies and yields the signed administrator.
+			launch, err := r.ResolveAdminLaunch(t.Context(), signed)
+			require.NoError(t, err)
+			id, err := launch.AdminUserID()
+			require.NoError(t, err)
+			require.Equal(t, tt.realID, id)
+
+			tampered := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+				"http://app.example.test/?"+tt.tamper(signed.URL.RawQuery), nil)
+			// The tamper is meaningful only if a plain parser now reads the forged ID.
+			require.Equal(t, forgedID, tampered.URL.Query().Get("sw-user-id"))
+
+			launch, err = r.ResolveAdminLaunch(t.Context(), tampered)
+			require.ErrorIs(t, err, sdkerrors.ErrInvalidSignature)
+			assert.Nil(t, launch)
+
+			resolved, err := r.ResolveFromQuery(t.Context(), tampered)
+			require.ErrorIs(t, err, sdkerrors.ErrInvalidSignature)
+			assert.Nil(t, resolved)
+		})
+	}
 }
