@@ -5,9 +5,9 @@ go 1.26.10
 require (
 	github.com/gin-contrib/cors v1.7.11
 	github.com/gin-gonic/gin v1.12.0
-	github.com/shopware/sdk-go v1.0.1
+	github.com/shopware/sdk-go v1.1.0
 	github.com/shopware/sdk-go/clients/adminapi v1.0.0
-	github.com/shopware/sdk-go/integrations/gin v1.0.1
+	github.com/shopware/sdk-go/integrations/gin v1.1.0
 )
 
 require (
@@ -57,11 +57,11 @@ require (
 	github.com/ugorji/go/codec v1.3.2 // indirect
 	go.mongodb.org/mongo-driver/v2 v2.9.1 // indirect
 	golang.org/x/arch v0.31.0 // indirect
-	golang.org/x/crypto v0.58.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect

@@ -1,6 +1,6 @@
 go 1.26.10
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 use (
 	.
@@ -10,3 +10,7 @@ use (
 	./examples/vanilla-service
 	./integrations/gin
 )
+
+replace github.com/shopware/sdk-go v1.1.0 => .
+
+replace github.com/shopware/sdk-go/integrations/gin v1.1.0 => ./integrations/gin

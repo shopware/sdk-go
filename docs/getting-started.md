@@ -25,37 +25,48 @@ latest patch release of your line — see the recommended patch under
 
 ## Gin Quick Start
 
+Set `SHOPWARE_APP_SECRET` to the secret from your app manifest. This example uses an in-memory shop store for local development.
+
 ```go
 package main
 
 import (
 	"log"
+	"log/slog"
+	"net/http"
+	"os"
 
 	"github.com/gin-gonic/gin"
+	"github.com/shopware/sdk-go/app"
 	ginintegration "github.com/shopware/sdk-go/integrations/gin"
 	"github.com/shopware/sdk-go/store"
 )
 
 func main() {
-	router := gin.Default()
-
-	err := ginintegration.Configure(router, ginintegration.Config{
+	sdk, err := app.New(app.Config{
 		AppName:         "MyApp",
-		AppSecret:       "your-app-secret-min-8-chars",
+		AppSecret:       os.Getenv("SHOPWARE_APP_SECRET"),
 		ConfirmationURL: "https://myapp.example.com/app/register/confirm",
 		ShopStore:       store.NewInMemoryStore(),
-		EnableCORS:      true,
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	router.POST("/app/webhook/product", func(c *gin.Context) {
-		shop, _ := ginintegration.GetShop(c)
-		event, _ := ginintegration.GetVerifiedEvent(c)
-
-		log.Printf("product webhook for shop %s: %s", shop.ShopID, event.Data.Event)
-		c.Status(204)
+	router := gin.Default()
+	logger := slog.Default()
+	if err := ginintegration.Configure(router, ginintegration.Config{App: sdk, Logger: logger, EnableCORS: true}); err != nil {
+		log.Fatal(err)
+	}
+	router.POST("/app/webhook/product", ginintegration.WebhookMiddleware(sdk, logger), func(c *gin.Context) {
+		shop, hasShop := ginintegration.GetShop(c)
+		event, hasEvent := ginintegration.GetVerifiedEvent(c)
+		if !hasShop || !hasEvent {
+			c.AbortWithStatus(http.StatusInternalServerError)
+			return
+		}
+		logger.Info("Product webhook", "shop_id", shop.ShopID, "event", event.Data.Event)
+		c.Status(http.StatusNoContent)
 	})
 
 	log.Fatal(router.Run(":8080"))
@@ -231,14 +242,22 @@ For browser-initiated requests — admin modules, action button tabs and modals 
 the resolver:
 
 ```go
-shop, err := sdk.Resolver().ResolveFromQuery(r.Context(), r)
+launch, err := sdk.Resolver().ResolveAdminLaunch(r.Context(), r)
+if err != nil {
+    http.Error(w, "Invalid Shopware launch", http.StatusUnauthorized)
+    return
+}
+shop := launch.Shop
 ```
+
+Use the verified shop for shop-only pages. For a personal action, also require a
+verified administrator. [Administrator identity](../resolver/README.md#administrator-identity-on-signed-get-requests)
 
 Besides the HMAC, this enforces `app.Config.QueryPolicy`: the signed `timestamp`
 must be recent (5 minutes by default) and the shop must be active. Without the
 freshness check a leaked signed URL would authenticate forever, since replaying
 the same query reproduces the same valid signature. Shopware sends `timestamp` in
 all documented signed-query flows; if you own a flow that omits it, opt out for
-that route with `ResolveFromQueryWithPolicy` (or `GetRequestVerifierWithPolicy` in
+that route with `ResolveAdminLaunchWithPolicy` (or `GetRequestVerifierWithPolicy` in
 Gin) rather than globally. See
 [Replay Protection](../SECURITY.md#replay-protection).
