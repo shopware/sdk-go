@@ -9,6 +9,7 @@ use (
 	./examples/gin-service
 	./examples/vanilla-service
 	./integrations/gin
+	./tools
 )
 
 replace github.com/shopware/sdk-go v1.1.0 => .
