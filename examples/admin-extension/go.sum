@@ -106,8 +106,8 @@ github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
 github.com/shopware/sdk-go v1.1.0 h1:dOuq4NvLchUzQO7wjtIwDwy7AaqRzukHFJRqOvpGL6o=
 github.com/shopware/sdk-go v1.1.0/go.mod h1:fyFI12ClX+lXuU7OFdVGaOw51D1Pxtmyx8xHYFuZzic=
-github.com/shopware/sdk-go/clients/adminapi v1.0.0 h1:etZPzv5baN34ueUpD+E5gj1zk5uc1DoNQGGPxk4rYog=
-github.com/shopware/sdk-go/clients/adminapi v1.0.0/go.mod h1:F+LfqFib3R9naqu3nuaBCBJboJsIOeh/PWna9UDUAr0=
+github.com/shopware/sdk-go/clients/adminapi v1.0.1 h1:RjIkUGxnDnsA9bhJBXFPBXhB1qKkqIrqoVEldaAxdTg=
+github.com/shopware/sdk-go/clients/adminapi v1.0.1/go.mod h1:hv2of2Ww/psHq2Emp65lfWgOsD0oSXZrMZqARTAZY18=
 github.com/shopware/sdk-go/integrations/gin v1.1.0 h1:NT1lveF3c4MMe7SsY0SD8TIIKWFYfkD8I+xLHQzQIsk=
 github.com/shopware/sdk-go/integrations/gin v1.1.0/go.mod h1:2nJT6CatuZozfKBj2X+M1+7ZbFcUmb3Ws4HsvLW/jtc=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=

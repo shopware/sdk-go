@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/shopware/sdk-go v1.1.0
-	github.com/shopware/sdk-go/clients/adminapi v1.0.0
+	github.com/shopware/sdk-go/clients/adminapi v1.0.1
 )
 
 require (
