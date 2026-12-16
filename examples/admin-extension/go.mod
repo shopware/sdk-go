@@ -6,7 +6,7 @@ require (
 	github.com/gin-contrib/cors v1.7.11
 	github.com/gin-gonic/gin v1.12.0
 	github.com/shopware/sdk-go v1.1.0
-	github.com/shopware/sdk-go/clients/adminapi v1.0.0
+	github.com/shopware/sdk-go/clients/adminapi v1.0.1
 	github.com/shopware/sdk-go/integrations/gin v1.1.0
 	github.com/stretchr/testify v1.12.1
 )
