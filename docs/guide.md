@@ -301,8 +301,16 @@ rules and how to report a vulnerability are in [SECURITY.md](../SECURITY.md).
   See [Replay Protection](../SECURITY.md#replay-protection) for the per-path matrix.
 
 ### Shop State Enforcement
-- Signed queries, signed POSTs and webhooks require an active shop (403 `shop_not_active`)
+- Signed queries, signed POSTs, webhooks and ACL tokens require an active shop (403 `shop_not_active`)
 - Lifecycle webhooks (activate/deactivate/delete) intentionally accept inactive shops
+
+### Administration ACL Token
+- An app iframe gets a short-lived signed token from `context.getAclToken()` of the
+  Meteor Admin SDK and sends it in the `x-shopware-auth` header. It carries the
+  privileges the current Administration user has for your app.
+- `Resolver.ResolveFromACLToken` (Gin: `ACLTokenVerifier`) loads the shop of the token
+  and verifies it without a request to the shop. See the
+  [resolver documentation](../resolver/README.md#resolving-from-the-administration-acl-token).
 
 ### Freshness Per Path
 Defaults differ because Shopware does not stamp every payload. Configure via

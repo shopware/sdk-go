@@ -61,6 +61,15 @@
 // carrying any other event is rejected with 403 event_mismatch. LifecyclePolicy
 // governs the freshness check only.
 //
+// # Administration ACL Token (app iframe requests)
+//
+//	shop, token, err := r.ResolveFromACLToken(ctx, request, "MyApp")
+//	// Reads x-shopware-auth, loads the shop of the token and verifies it
+//
+// An app iframe gets the token from context.getAclToken() of the Meteor Admin
+// SDK. It is signed with the shop secret and carries the privileges the current
+// Administration user has for the app, see signature.ACLToken.
+//
 // # Signature Verification
 //
 // Query, signed JSON POST, and webhook requests use the shop-specific secret.

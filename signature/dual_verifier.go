@@ -133,6 +133,31 @@ func (d *DualVerifier) VerifyWebhookWithFallback(sig string, rawBody []byte, sho
 	return err
 }
 
+// VerifyACLTokenWithFallback verifies an Administration ACL token with the current
+// shop secret. When that fails, it retries with the previous secret if now is within
+// the rotation grace window. The error of the current secret is returned if both fail.
+func (d *DualVerifier) VerifyACLTokenWithFallback(
+	token string,
+	shop *ShopState,
+	shopID, appName string,
+	now time.Time,
+) (*ACLToken, error) {
+	claims, err := VerifyACLToken(token, shop.ShopSecret, shopID, appName, now)
+	if err == nil {
+		return claims, nil
+	}
+
+	if shop.PreviousShopSecret != "" && shop.SecretsRotatedAt != nil {
+		if now.Sub(*shop.SecretsRotatedAt) < d.inflightAllowance {
+			if previous, previousErr := VerifyACLToken(token, shop.PreviousShopSecret, shopID, appName, now); previousErr == nil {
+				return previous, nil
+			}
+		}
+	}
+
+	return nil, err
+}
+
 // shopProofMode selects how strictly knowledge of the shop's current secret is checked.
 type shopProofMode int
 

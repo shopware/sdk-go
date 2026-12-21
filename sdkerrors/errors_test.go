@@ -198,6 +198,32 @@ func TestNewEventMismatch_NoEventInBody(t *testing.T) {
 	assert.Equal(t, "route expects signed event app.deleted, body carries <none>", err.Message)
 }
 
+func TestNewMissingACLToken(t *testing.T) {
+	err := sdkerrors.NewMissingACLToken()
+
+	assert.Equal(t, sdkerrors.TypeMissingACLToken, err.Type)
+	assert.Equal(t, "missing x-shopware-auth header", err.Message)
+	assert.Equal(t, http.StatusUnauthorized, err.Code)
+	assert.ErrorIs(t, err, sdkerrors.ErrMissingACLToken)
+}
+
+func TestNewInvalidACLToken(t *testing.T) {
+	cause := errors.New("expired")
+	err := sdkerrors.NewInvalidACLToken("ACL token verification failed", cause)
+
+	assert.Equal(t, sdkerrors.TypeInvalidACLToken, err.Type)
+	assert.Equal(t, "ACL token verification failed", err.Message)
+	assert.Equal(t, http.StatusUnauthorized, err.Code)
+	require.ErrorIs(t, err, sdkerrors.ErrInvalidACLToken)
+	require.ErrorIs(t, err, cause)
+}
+
+func TestNewInvalidACLToken_WithoutCause(t *testing.T) {
+	err := sdkerrors.NewInvalidACLToken("ACL token verification failed", nil)
+
+	assert.ErrorIs(t, err, sdkerrors.ErrInvalidACLToken)
+}
+
 func TestNewInvalidRequest(t *testing.T) {
 	err := sdkerrors.NewInvalidRequest("missing required field")
 

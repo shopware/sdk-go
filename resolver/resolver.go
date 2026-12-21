@@ -450,6 +450,57 @@ func (r *Resolver) ResolveLifecycleWebhookWithPolicy(
 	return shop, &event, nil
 }
 
+// ResolveFromACLToken resolves a shop and the verified claims from the
+// Administration ACL token in the x-shopware-auth header. An app iframe gets
+// that token from context.getAclToken() of the Meteor Admin SDK and sends it
+// with its requests to the app backend.
+//
+// The shop is loaded by the token's issuer, then the token is verified with the
+// shop secret, or with the previous secret during a rotation grace window.
+// appName is the technical name of the app the token must be issued for.
+//
+// A missing header fails with missing_acl_token, an unknown shop with
+// shop_not_found and every verification failure with invalid_acl_token.
+// Inactive shops are rejected.
+func (r *Resolver) ResolveFromACLToken(
+	ctx context.Context,
+	req *http.Request,
+	appName string,
+) (*store.Shop, *signature.ACLToken, error) {
+	token := req.Header.Get(signature.ACLTokenHeader)
+	if token == "" {
+		return nil, nil, sdkerrors.NewMissingACLToken()
+	}
+
+	shopID, err := signature.UnverifiedACLTokenShopID(token)
+	if err != nil {
+		return nil, nil, sdkerrors.NewInvalidACLToken("ACL token verification failed", err)
+	}
+
+	shop, getErr := r.store.GetShopByID(ctx, shopID)
+	if getErr != nil {
+		if errors.Is(getErr, store.ErrShopNotFound) {
+			return nil, nil, sdkerrors.NewShopNotFound(shopID)
+		}
+		return nil, nil, sdkerrors.NewStorageError("failed to look up shop", getErr)
+	}
+
+	claims, verifyErr := r.dualVerifier.VerifyACLTokenWithFallback(token, &signature.ShopState{
+		ShopSecret:         shop.ShopSecret,
+		PreviousShopSecret: shop.PreviousShopSecret,
+		SecretsRotatedAt:   shop.SecretsRotatedAt,
+	}, shop.ShopID, appName, time.Now())
+	if verifyErr != nil {
+		return nil, nil, sdkerrors.NewInvalidACLToken("ACL token verification failed", verifyErr)
+	}
+
+	if !shop.Active {
+		return nil, nil, sdkerrors.NewShopNotActive(shopID)
+	}
+
+	return shop, claims, nil
+}
+
 func (r *Resolver) verifyWithPreviousSecret(sig, queryForSignature string, shop *store.Shop) bool {
 	if shop.PreviousShopSecret == "" || shop.SecretsRotatedAt == nil {
 		return false

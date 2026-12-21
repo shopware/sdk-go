@@ -44,6 +44,21 @@
 //	err := verifier.VerifyTimestamp(timestamp)
 //	// Returns error if timestamp is older than 5 minutes
 //
+// # Administration ACL Token
+//
+// Verify the signed token an app iframe sends in the x-shopware-auth header:
+//
+//	token, err := signature.VerifyACLToken(rawToken, shopSecret, shopID, appName, time.Now())
+//	if err != nil {
+//	    // errors.Is(err, signature.ErrInvalidACLToken)
+//	}
+//	if token.HasPermission("product:read") {
+//	    // ...
+//	}
+//
+// UnverifiedACLTokenShopID reads the shop id of a token without verifying it,
+// to load the shop whose secret verifies the token.
+//
 // # Computing Signatures
 //
 // Generate signatures for testing or validation:

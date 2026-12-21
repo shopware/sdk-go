@@ -114,6 +114,7 @@ const (
 	contextKeyShop            string = "shopware_shop"
 	contextKeyAdminLaunch     string = "shopware_admin_launch"
 	contextKeyVerified        string = "shopware_verified_event"
+	contextKeyACLToken        string = "shopware_acl_token" //nolint:gosec // G101: context key, not a credential
 	jsonKeyError              string = "error"
 )
 
@@ -456,6 +457,42 @@ func adminLaunchVerifier(sdk *app.App, log *slog.Logger, policy resolver.QueryPo
 	}
 }
 
+// ACLTokenVerifier returns a Gin middleware that verifies the Administration ACL
+// token in the x-shopware-auth header. Use it for the endpoints an app iframe
+// calls with the token from context.getAclToken() of the Meteor Admin SDK.
+//
+// The token must be issued by a registered, active shop for this app (the app
+// name of the SDK config) and signed with the shop secret, or the previous one
+// during a rotation grace window.
+//
+// On success the shop and the claims are stored in the Gin context, see GetShop
+// and GetACLToken.
+//
+// Example usage:
+//
+//	router.GET("/api/products", ginintegration.ACLTokenVerifier(app, logger), func(c *gin.Context) {
+//	    token, _ := ginintegration.GetACLToken(c)
+//	    if !token.HasPermission("product:read") {
+//	        c.AbortWithStatus(http.StatusForbidden)
+//	        return
+//	    }
+//	})
+func ACLTokenVerifier(sdk *app.App, log *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		shop, token, err := sdk.Resolver().ResolveFromACLToken(c.Request.Context(), c.Request, sdk.Config().AppName)
+		if err != nil {
+			log.Warn("ACL token verification failed", slog.Any("error", err))
+			handleSDKError(c, err, log)
+			c.Abort()
+			return
+		}
+
+		c.Set(contextKeyShop, shop)
+		c.Set(contextKeyACLToken, token)
+		c.Next()
+	}
+}
+
 func abortWithQueryError(c *gin.Context, err error, log *slog.Logger) {
 	log.Warn("Signed query verification failed",
 		slog.String("shop_id", c.Query("shop-id")),
@@ -699,6 +736,18 @@ func GetVerifiedEvent(c *gin.Context) (*webhook.Event, bool) {
 	}
 
 	return v.Event, true
+}
+
+// GetACLToken retrieves the verified Administration ACL token from the Gin context
+// This is available after ACLTokenVerifier
+func GetACLToken(c *gin.Context) (*signature.ACLToken, bool) {
+	token, exists := c.Get(contextKeyACLToken)
+	if !exists {
+		return nil, false
+	}
+
+	t, ok := token.(*signature.ACLToken)
+	return t, ok
 }
 
 // wrapWithResponseSigning wraps a handler to capture and sign the response

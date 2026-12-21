@@ -248,6 +248,62 @@ func HandleLicenseSync(sdk *app.App) gin.HandlerFunc {
 5. Checks the body's `timestamp` against `PostPolicy` — only when one is present, by default
 6. Returns the verified shop
 
+### Resolving from the Administration ACL Token
+
+Used for requests an app iframe in the Administration sends to your backend. The
+iframe gets a short-lived signed token from `context.getAclToken()` of the Meteor
+Admin SDK (Shopware 6.7.18.0 and later) and sends it in the `x-shopware-auth`
+header. The token carries the privileges the current user has for your app, and
+your backend verifies it without a request to the shop.
+
+```go
+func HandleProducts(sdk *app.App) http.HandlerFunc {
+    return func(w http.ResponseWriter, r *http.Request) {
+        shop, token, err := sdk.Resolver().ResolveFromACLToken(r.Context(), r, "MyApp")
+        if err != nil {
+            http.Error(w, "Unauthorized", http.StatusUnauthorized)
+            return
+        }
+
+        if !token.HasPermission("product:read") {
+            http.Error(w, "Forbidden", http.StatusForbidden)
+            return
+        }
+
+        // shop is the verified shop, token.UserID the Administration user.
+        _ = shop
+    }
+}
+```
+
+**Request Requirements:**
+- Header: `x-shopware-auth` - the raw token, without a `Bearer` prefix
+
+**What it does:**
+1. Reads the shop id from the unverified token and loads the shop from the store
+2. Verifies the HS256 signature with the shop secret (falling back to the previous secret inside the rotation grace window)
+3. Checks that the token was issued by this shop for the given app and is valid right now, without clock tolerance
+4. Rejects inactive shops
+5. Returns the verified shop and the claims
+
+**Errors:** a missing header is `missing_acl_token` (401), an unknown shop
+`shop_not_found` (404) and every other rejection `invalid_acl_token` (401).
+
+The iframe calls your backend cross-origin, so your CORS configuration has to
+allow the `x-shopware-auth` header.
+
+To verify a token without a request, use the functions of the `signature` package. The
+secret is the shop secret from the registration, not the app secret.
+
+```go
+shopID, err := signature.UnverifiedACLTokenShopID(rawToken)
+// load the shop by shopID, then:
+token, err := signature.VerifyACLToken(rawToken, shop.ShopSecret, shop.ShopID, "MyApp", time.Now())
+```
+
+`UnverifiedACLTokenShopID` verifies nothing. Only use it to pick the shop whose
+secret then verifies the token.
+
 ### Resolving Lifecycle Webhooks
 
 Used for the `activate`, `deactivate` and `delete` routes. Unlike every other
@@ -400,6 +456,7 @@ All errors are logged with context for debugging.
 | **GET Resolution** | `resolveFromQueryString()` | `fromBrowser()` | `ResolveFromQuery()` |
 | **POST Resolution** | `resolveFromSource()` | `fromAPI()` | `ResolveFromPost()` |
 | **Webhook Resolution** | `assembleWebhook()` | `fromAPI()` | `ResolveFromWebhook()` |
+| **Administration ACL token** | `resolveAclToken()` | `fromAdministrationAclToken()` | `ResolveFromACLToken()` |
 | **Integration** | Symfony bundle | Hono middleware | Gin middleware |
 | **Usage** | `$shopResolver->resolveShop($req)` | `await app.contextResolver.fromAPI(req)` | `sdk.Resolver().ResolveFromPost(ctx, req)` |
 | **Signed query freshness** | not checked | not checked | enforced (`QueryPolicy`) |
