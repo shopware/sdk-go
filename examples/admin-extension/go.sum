@@ -104,12 +104,12 @@ github.com/quic-go/quic-go v0.63.0 h1:LIFGHI4PFUhhw2dDD1ARHdCff143ffMHwZtbnbuJ78
 github.com/quic-go/quic-go v0.63.0/go.mod h1:RAro2j2yN9a9EiPACLHT9IB2NXCvGQmmo/alT0yYI0w=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
-github.com/shopware/sdk-go v1.1.0 h1:dOuq4NvLchUzQO7wjtIwDwy7AaqRzukHFJRqOvpGL6o=
-github.com/shopware/sdk-go v1.1.0/go.mod h1:fyFI12ClX+lXuU7OFdVGaOw51D1Pxtmyx8xHYFuZzic=
+github.com/shopware/sdk-go v1.2.0 h1:BUs9b9ALNF3F+hj4jyYyi9vcarUsnQiy8XVh7o3x38k=
+github.com/shopware/sdk-go v1.2.0/go.mod h1:fyFI12ClX+lXuU7OFdVGaOw51D1Pxtmyx8xHYFuZzic=
 github.com/shopware/sdk-go/clients/adminapi v1.0.1 h1:RjIkUGxnDnsA9bhJBXFPBXhB1qKkqIrqoVEldaAxdTg=
 github.com/shopware/sdk-go/clients/adminapi v1.0.1/go.mod h1:hv2of2Ww/psHq2Emp65lfWgOsD0oSXZrMZqARTAZY18=
-github.com/shopware/sdk-go/integrations/gin v1.1.0 h1:NT1lveF3c4MMe7SsY0SD8TIIKWFYfkD8I+xLHQzQIsk=
-github.com/shopware/sdk-go/integrations/gin v1.1.0/go.mod h1:2nJT6CatuZozfKBj2X+M1+7ZbFcUmb3Ws4HsvLW/jtc=
+github.com/shopware/sdk-go/integrations/gin v1.2.0 h1:jN0pyi8IPMRd26pkhdvsZfAqfMhZ2LJIBpRAZFjOTzM=
+github.com/shopware/sdk-go/integrations/gin v1.2.0/go.mod h1:Kd1ngcTWePbeXKbPWNhYCv8sUGIUjOUSW+r7pKzjmcY=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
 github.com/stretchr/objx v0.4.0/go.mod h1:YvHI0jy2hoMjB+UWwv71VJQ9isScKT/TqJzVSSt89Yw=
 github.com/stretchr/objx v0.5.0/go.mod h1:Yh+to48EsGEfYuaHDzXPcE3xhTkx73EhmCGUpEOglKo=
