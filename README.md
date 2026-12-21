@@ -14,6 +14,7 @@ that also works on its own, without the App System (CLI tools, workers, integrat
 
 - **Secure registration** - HMAC-SHA256 signature verification with replay protection
 - **Webhook handling** - Signature validation and event parsing
+- **Administration ACL token** - Verify the signed token of app iframes and read the user's privileges
 - **Storage backends** - In-memory, SQLite and DynamoDB behind one interface
 - **Admin API client** - OAuth token management with pluggable token storage
 - **Response builders** - Typed builders for notifications, redirects and payments

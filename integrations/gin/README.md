@@ -9,6 +9,7 @@ This module connects the Shopware SDK for Go and the [Gin web framework](https:/
 - **Response signing** - Built-in lifecycle handlers and `WebhookMiddleware` sign webhook responses
 - **Lifecycle webhooks** - Built-in handlers for app activation, deactivation and deletion
 - **Context helpers** - Access the shop and the verified event in your handlers
+- **Administration ACL token** - Middleware for requests of app iframes
 - **CORS support** - Optional CORS middleware
 
 ## Installation
@@ -172,6 +173,31 @@ router.POST("/app/webhook/custom", ginintegration.WebhookMiddleware(sdk, log), f
 
 For a signed action button POST, call `sdk.Resolver().ResolveFromPost(c.Request.Context(), c.Request)` and check its error before acting for the returned shop. The [response builders](../../docs/guide.md#response-builders) provide notifications and other action results.
 
+## Verifying Requests of App Iframes
+
+An app iframe in the Administration gets a signed token from `context.getAclToken()`
+of the Meteor Admin SDK and sends it in the `x-shopware-auth` header.
+`ACLTokenVerifier` verifies it against the shop secret and the app name of your SDK
+config, and stores the shop and the claims in the context:
+
+```go
+router.GET("/api/products", ginintegration.ACLTokenVerifier(sdk, logger), func(c *gin.Context) {
+    token, _ := ginintegration.GetACLToken(c)
+    if !token.HasPermission("product:read") {
+        c.AbortWithStatus(http.StatusForbidden)
+        return
+    }
+
+    shop, _ := ginintegration.GetShop(c)
+    // Handle the request for shop and token.UserID
+})
+```
+
+A missing header answers 401 `missing_acl_token`, an unknown shop 404
+`shop_not_found` and an invalid token 401 `invalid_acl_token`. These routes are
+called cross-origin, so allow the `x-shopware-auth` header in the CORS setup of
+your own routes.
+
 ## Context Helpers
 
 ### GetShop
@@ -251,6 +277,22 @@ func webhookHandler(c *gin.Context) {
             slog.String("operation", change.Operation),
         )
     }
+}
+```
+
+### GetACLToken
+
+Retrieves the verified Administration ACL token after `ACLTokenVerifier`:
+
+```go
+func handler(c *gin.Context) {
+    token, exists := ginintegration.GetACLToken(c)
+    if !exists {
+        c.JSON(401, gin.H{"error": "Token not found"})
+        return
+    }
+
+    // token.UserID, token.Permissions, token.HasPermission("order:read")
 }
 ```
 

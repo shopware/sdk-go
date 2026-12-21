@@ -50,6 +50,12 @@ var (
 	// ErrEventMismatch is returned when a lifecycle body carries an event other
 	// than the one its route accepts.
 	ErrEventMismatch = errors.New("signed event does not match the route")
+
+	// ErrMissingACLToken is returned when a request carries no Administration ACL token
+	ErrMissingACLToken = errors.New("missing administration ACL token")
+
+	// ErrInvalidACLToken is returned when an Administration ACL token fails verification
+	ErrInvalidACLToken = errors.New("invalid administration ACL token")
 )
 
 // Error type constants for consistent error categorization
@@ -66,6 +72,8 @@ const (
 	TypeStorageError       = "storage_error"
 	TypePayloadTooLarge    = "payload_too_large"
 	TypeEventMismatch      = "event_mismatch"
+	TypeMissingACLToken    = "missing_acl_token" //nolint:gosec // G101: error type, not a credential
+	TypeInvalidACLToken    = "invalid_acl_token" //nolint:gosec // G101: error type, not a credential
 )
 
 // Error represents a structured SDK error with type, message, HTTP code, and wrapped error
@@ -141,6 +149,34 @@ func NewEventMismatch(expected, actual string) *Error {
 		Message: fmt.Sprintf("route expects signed event %s, body carries %s", expected, actual),
 		Code:    http.StatusForbidden,
 		Err:     ErrEventMismatch,
+	}
+}
+
+// NewMissingACLToken creates an error for requests without an Administration ACL token
+func NewMissingACLToken() *Error {
+	return &Error{
+		Type:    TypeMissingACLToken,
+		Message: "missing x-shopware-auth header",
+		Code:    http.StatusUnauthorized,
+		Err:     ErrMissingACLToken,
+	}
+}
+
+// NewInvalidACLToken creates an error for an Administration ACL token that is
+// malformed, not signed by the shop or not valid for this app. err is the
+// verification failure and stays reachable through errors.Is.
+func NewInvalidACLToken(message string, err error) *Error {
+	if err == nil {
+		err = ErrInvalidACLToken
+	} else {
+		err = fmt.Errorf("%w: %w", ErrInvalidACLToken, err)
+	}
+
+	return &Error{
+		Type:    TypeInvalidACLToken,
+		Message: message,
+		Code:    http.StatusUnauthorized,
+		Err:     err,
 	}
 }
 
