@@ -3,7 +3,7 @@ module github.com/shopware/sdk-go/examples/admin-extension
 go 1.26.10
 
 require (
-	github.com/gin-contrib/cors v1.7.11
+	github.com/gin-contrib/cors v1.7.12
 	github.com/gin-gonic/gin v1.12.0
 	github.com/shopware/sdk-go v1.2.0
 	github.com/shopware/sdk-go/clients/adminapi v1.0.1
