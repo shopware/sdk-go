@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,13 @@ import (
 
 const changelogDirName = ".changelog"
 
+const (
+	// minArgs is the program name plus a command.
+	minArgs = 2
+	// exitUsage is the exit code for a missing or unknown command.
+	exitUsage = 2
+)
+
 // changelogDir returns the absolute .changelog directory, anchored to the git
 // repository root so the tool works regardless of the current directory.
 func changelogDir() (string, error) {
@@ -26,9 +34,9 @@ func changelogDir() (string, error) {
 }
 
 func main() {
-	if len(os.Args) < 2 {
+	if len(os.Args) < minArgs {
 		usage()
-		os.Exit(2)
+		os.Exit(exitUsage)
 	}
 	var err error
 	switch os.Args[1] {
@@ -46,7 +54,7 @@ func main() {
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", os.Args[1])
 		usage()
-		os.Exit(2)
+		os.Exit(exitUsage)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -78,7 +86,7 @@ See docs/CHANGELOG_AND_RELEASES.md.
 
 func cmdNew(args []string) error {
 	var typeF, bumpF, modulesF, descF string
-	newFlagSet(args, map[string]*string{
+	bindFlags(args, map[string]*string{
 		"type": &typeF, "bump": &bumpF, "modules": &modulesF, "description": &descF,
 	})
 	// --major is sugar for --bump major. The interactive flow never prompts for
@@ -87,13 +95,10 @@ func cmdNew(args []string) error {
 
 	interactive := typeF == "" && descF == "" && modulesF == ""
 	if interactive {
-		var err error
-		if typeF, modulesF, descF, err = promptNew(); err != nil {
-			return err
-		}
+		typeF, modulesF, descF = promptNew()
 	}
 	if major {
-		bumpF = "major"
+		bumpF = bumpMajorName
 	}
 
 	mods := splitCSV(modulesF)
@@ -110,7 +115,7 @@ func cmdNew(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err = os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	path := filepath.Join(dir, id+".json")
@@ -118,29 +123,30 @@ func cmdNew(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+	if err = os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
 		return err
 	}
-	fmt.Println("created", path)
+	fmt.Fprintln(os.Stdout, "created", path)
 	return nil
 }
 
-func promptNew() (typeF, modulesF, descF string, err error) {
+// promptNew asks for the type, modules and description, returned in that order.
+func promptNew() (string, string, string) {
 	r := bufio.NewReader(os.Stdin)
 
 	var dirs []string
 	for _, m := range Modules {
 		dirs = append(dirs, m.Dir)
 	}
-	fmt.Printf("Module(s) [%s] (comma-separated): ", strings.Join(dirs, ", "))
-	modulesF = readLine(r)
+	fmt.Fprintf(os.Stdout, "Module(s) [%s] (comma-separated): ", strings.Join(dirs, ", "))
+	modulesF := readLine(r)
 
-	fmt.Print("Type [feature, bugfix, documentation, dependency, release]: ")
-	typeF = strings.TrimSpace(readLine(r))
+	fmt.Fprint(os.Stdout, "Type [feature, bugfix, documentation, dependency, release]: ")
+	typeF := strings.TrimSpace(readLine(r))
 
-	fmt.Print("Description: ")
-	descF = readLine(r)
-	return typeF, modulesF, descF, nil
+	fmt.Fprint(os.Stdout, "Description: ")
+	descF := readLine(r)
+	return typeF, modulesF, descF
 }
 
 func readLine(r *bufio.Reader) string {
@@ -180,7 +186,7 @@ func cmdValidate(args []string) error {
 	if len(problems) > 0 {
 		return fmt.Errorf("invalid changelog fragments:\n\t%s", strings.Join(problems, "\n\t"))
 	}
-	fmt.Printf("ok: %d fragment(s) valid\n", len(files))
+	fmt.Fprintf(os.Stdout, "ok: %d fragment(s) valid\n", len(files))
 	return nil
 }
 
@@ -188,7 +194,7 @@ func cmdValidate(args []string) error {
 
 func cmdPlan(args []string) error {
 	var since, format string
-	newFlagSet(args, map[string]*string{"since": &since, "format": &format})
+	bindFlags(args, map[string]*string{"since": &since, "format": &format})
 
 	entries, releases, err := load(since)
 	if err != nil {
@@ -213,18 +219,18 @@ func cmdPlan(args []string) error {
 				Tag: r.Tag(), Next: r.Next.String(), Bump: r.Bump.String(),
 			})
 		}
-		b, err := json.Marshal(out)
-		if err != nil {
-			return err
+		b, marshalErr := json.Marshal(out)
+		if marshalErr != nil {
+			return marshalErr
 		}
-		fmt.Println(string(b))
+		fmt.Fprintln(os.Stdout, string(b))
 		return nil
 	}
 
-	fmt.Printf("Pending fragments: %d\n", len(entries))
-	fmt.Println("Modules to release:")
+	fmt.Fprintf(os.Stdout, "Pending fragments: %d\n", len(entries))
+	fmt.Fprintln(os.Stdout, "Modules to release:")
 	for _, r := range releases {
-		fmt.Printf("  %-40s %s -> %s (%s, %d entr%s)\n",
+		fmt.Fprintf(os.Stdout, "  %-40s %s -> %s (%s, %d entr%s)\n",
 			r.Module.ImportPath, r.Current, r.Next, r.Bump, r.EntryCount, plural(r.EntryCount))
 	}
 	return nil
@@ -234,7 +240,7 @@ func cmdPlan(args []string) error {
 
 func cmdGen(args []string) error {
 	var since, generalFile string
-	newFlagSet(args, map[string]*string{"since": &since, "general": &generalFile})
+	bindFlags(args, map[string]*string{"since": &since, "general": &generalFile})
 
 	entries, releases, err := load(since)
 	if err != nil {
@@ -245,13 +251,13 @@ func cmdGen(args []string) error {
 	}
 	var general string
 	if generalFile != "" {
-		b, err := os.ReadFile(generalFile)
-		if err != nil {
-			return err
+		b, readErr := os.ReadFile(generalFile)
+		if readErr != nil {
+			return readErr
 		}
 		general = string(b)
 	}
-	fmt.Print(RenderNotes(entries, releases, general))
+	fmt.Fprint(os.Stdout, RenderNotes(entries, releases, general))
 	return nil
 }
 
@@ -267,9 +273,9 @@ func load(since string) ([]Entry, []Release, error) {
 	var entries []Entry
 	var problems []string
 	for _, f := range files {
-		e, err := readEntry(f)
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("%s: %v", f, err))
+		e, readErr := readEntry(f)
+		if readErr != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", f, readErr))
 			continue
 		}
 		if iss := e.Validate(); len(iss) > 0 {
@@ -290,7 +296,7 @@ func load(since string) ([]Entry, []Release, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := CheckDependencies(releases, current, requiredVersionFromGoMod); err != nil {
+	if err = CheckDependencies(releases, current, requiredVersionFromGoMod); err != nil {
 		return nil, nil, err
 	}
 	return entries, releases, nil
@@ -383,14 +389,14 @@ func fragmentsSince(ref string) ([]string, error) {
 }
 
 func readEntry(path string) (Entry, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // The path comes from the maintainer running this local tool.
 	if err != nil {
 		return Entry{}, err
 	}
 	var e Entry
 	dec := json.NewDecoder(strings.NewReader(string(b)))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&e); err != nil {
+	if err = dec.Decode(&e); err != nil {
 		return Entry{}, fmt.Errorf("parse: %w", err)
 	}
 	return e, nil
@@ -418,14 +424,14 @@ func currentVersions() (map[string]SemVer, error) {
 			if !ok {
 				continue
 			}
-			v, err := ParseSemVer(rest)
-			if err != nil {
+			v, parseErr := ParseSemVer(rest)
+			if parseErr != nil {
 				continue
 			}
 			vs = append(vs, v)
 		}
-		if max, ok := MaxSemVer(vs); ok {
-			res[m.Dir] = max
+		if highest, ok := MaxSemVer(vs); ok {
+			res[m.Dir] = highest
 		}
 	}
 	return res, nil
@@ -449,21 +455,21 @@ func stripModulePrefix(tag string, m Module) (string, bool) {
 }
 
 func git(args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
+	cmd := exec.CommandContext(context.Background(), "git", args...)
 	var out, errb strings.Builder
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
 	}
 	return out.String(), nil
 }
 
 // ---- small helpers ---------------------------------------------------------
 
-// newFlagSet binds --name value / --name=value string flags without pulling in
+// bindFlags binds --name value / --name=value string flags without pulling in
 // the flag package's usage noise. Unknown flags are ignored.
-func newFlagSet(args []string, bind map[string]*string) map[string]*string {
+func bindFlags(args []string, bind map[string]*string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !strings.HasPrefix(a, "--") {
@@ -481,7 +487,6 @@ func newFlagSet(args []string, bind map[string]*string) map[string]*string {
 			*p = val
 		}
 	}
-	return bind
 }
 
 // hasFlag reports whether --name is present in args (as --name or --name=...).

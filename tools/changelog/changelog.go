@@ -38,15 +38,18 @@ type Module struct {
 	DependsOn []string
 }
 
+// adminAPIDir is the repo-relative directory of the Admin API client module.
+const adminAPIDir = "clients/adminapi"
+
 // Modules is the ordered registry. Order defines the order modules appear in
 // the release notes and the order they are tagged, and must follow the
 // dependency order (clients/adminapi, then core, then integrations): a module is
 // always listed after everything in its DependsOn — see "Dependency order" in
 // RELEASING.md.
 var Modules = []Module{
-	{Dir: "clients/adminapi", ImportPath: "github.com/shopware/sdk-go/clients/adminapi", TagPrefix: "clients/adminapi/"},
-	{Dir: ".", ImportPath: "github.com/shopware/sdk-go", TagPrefix: "", DependsOn: []string{"clients/adminapi"}},
-	{Dir: "integrations/gin", ImportPath: "github.com/shopware/sdk-go/integrations/gin", TagPrefix: "integrations/gin/", DependsOn: []string{".", "clients/adminapi"}},
+	{Dir: adminAPIDir, ImportPath: "github.com/shopware/sdk-go/clients/adminapi", TagPrefix: "clients/adminapi/"},
+	{Dir: ".", ImportPath: "github.com/shopware/sdk-go", TagPrefix: "", DependsOn: []string{adminAPIDir}},
+	{Dir: "integrations/gin", ImportPath: "github.com/shopware/sdk-go/integrations/gin", TagPrefix: "integrations/gin/", DependsOn: []string{".", adminAPIDir}},
 }
 
 func moduleByDir(dir string) (Module, bool) {
@@ -105,13 +108,16 @@ const (
 	bumpMajor
 )
 
+// bumpMajorName is the "bump" value of a breaking change.
+const bumpMajorName = "major"
+
 func parseBump(s string) (bump, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "patch":
 		return bumpPatch, nil
 	case "minor":
 		return bumpMinor, nil
-	case "major":
+	case bumpMajorName:
 		return bumpMajor, nil
 	default:
 		return bumpNone, fmt.Errorf("invalid bump %q (want patch|minor|major)", s)
@@ -125,10 +131,10 @@ func (b bump) String() string {
 	case bumpMinor:
 		return "minor"
 	case bumpMajor:
-		return "major"
-	default:
-		return "none"
+		return bumpMajorName
+	case bumpNone:
 	}
+	return "none"
 }
 
 // Entry is a single changelog fragment (.changelog/<id>.json).
@@ -222,9 +228,9 @@ func (v SemVer) apply(b bump) SemVer {
 		return SemVer{v.Major, v.Minor + 1, 0}
 	case bumpPatch:
 		return SemVer{v.Major, v.Minor, v.Patch + 1}
-	default:
-		return v
+	case bumpNone:
 	}
+	return v
 }
 
 // MaxSemVer returns the highest version in the list, ok=false if empty.
@@ -232,13 +238,13 @@ func MaxSemVer(vs []SemVer) (SemVer, bool) {
 	if len(vs) == 0 {
 		return SemVer{}, false
 	}
-	max := vs[0]
+	highest := vs[0]
 	for _, v := range vs[1:] {
-		if max.Less(v) {
-			max = v
+		if highest.Less(v) {
+			highest = v
 		}
 	}
-	return max, true
+	return highest, true
 }
 
 // Release is one module's computed release: its new version and the bump used.
@@ -307,8 +313,8 @@ func CheckDependencies(releases []Release, current map[string]SemVer, required R
 	}
 	for _, r := range releases {
 		for _, depDir := range r.Module.DependsOn {
-			dep, ok := moduleByDir(depDir)
-			if !ok {
+			dep, known := moduleByDir(depDir)
+			if !known {
 				return fmt.Errorf("module %q declares unknown dependency %q", r.Module.Dir, depDir)
 			}
 			reqVer, found, err := required(r.Module.Dir, dep.ImportPath)

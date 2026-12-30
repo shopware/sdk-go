@@ -33,6 +33,7 @@ func TestParseSemVer(t *testing.T) {
 func TestSemVerApply(t *testing.T) {
 	base := SemVer{1, 2, 3}
 	cases := map[bump]SemVer{
+		bumpNone:  {1, 2, 3},
 		bumpPatch: {1, 2, 4},
 		bumpMinor: {1, 3, 0},
 		bumpMajor: {2, 0, 0},
@@ -314,7 +315,7 @@ func TestRenderNotes_GeneralHighlightsOnlyFromInput(t *testing.T) {
 // reqMap returns a RequiredVersionFunc that serves the same requires for every
 // module directory; import paths not in the map are reported as not required.
 func reqMap(m map[string]SemVer) RequiredVersionFunc {
-	return func(dir, importPath string) (SemVer, bool, error) {
+	return func(_, importPath string) (SemVer, bool, error) {
 		v, ok := m[importPath]
 		return v, ok, nil
 	}
