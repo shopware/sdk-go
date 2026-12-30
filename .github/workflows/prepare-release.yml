@@ -1,0 +1,159 @@
+name: Prepare release
+
+# Creates or updates the release pull request. Versions are NOT entered here:
+# they are derived from the .changelog/*.json fragments merged since the previous
+# release. Merging the pull request publishes the release (release.yml).
+# See docs/RELEASING.md.
+#
+# Run: Actions -> Prepare release -> Run workflow. While the pull request is
+# open, every push to main rebuilds it, because its versions and checksums are
+# only valid for the commit it is based on.
+on:
+  workflow_dispatch:
+    inputs:
+      general_highlights:
+        description: 'Optional markdown for the "General Highlights" section (repo-wide notes). Leave blank to keep the text of an open release PR.'
+        required: false
+        type: string
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: '1.26.12'
+  RELEASE_BRANCH: release/next
+
+jobs:
+  # Runs on every push to main, so it must not need the release environment.
+  check:
+    name: Look for an open release PR
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pull-requests: read
+    outputs:
+      prepare: ${{ steps.check.outputs.prepare }}
+      pr: ${{ steps.check.outputs.pr }}
+    steps:
+      - name: Check
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          PR=$(gh pr list --head "${RELEASE_BRANCH}" --base main --state open \
+            --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
+          echo "pr=${PR}" >> "${GITHUB_OUTPUT}"
+
+          if [[ "${EVENT}" == "push" && -z "${PR}" ]]; then
+            echo "No open release PR, nothing to update."
+            echo "prepare=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # Until the tags of a merged release exist, the plan would contain the
+          # same changes again.
+          RUNNING=$(gh run list --workflow release.yml --limit 20 --json status \
+            --jq 'map(select(.status != "completed")) | length')
+          if [[ "${RUNNING}" -gt 0 ]]; then
+            echo "::error::A release is being published. Run this workflow again when it is finished."
+            exit 1
+          fi
+          echo "prepare=true" >> "${GITHUB_OUTPUT}"
+
+  prepare:
+    name: Prepare
+    needs: check
+    if: needs.check.outputs.prepare == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      PR: ${{ needs.check.outputs.pr }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0 # full history + all tags for version computation
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Prepare the release commit
+        env:
+          GENERAL_INPUT: ${{ inputs.general_highlights }}
+        run: |
+          set -euo pipefail
+          GENERAL="${RUNNER_TEMP}/general.md"
+          ARGS=(--general "${GENERAL}")
+          if [[ -n "${GENERAL_INPUT}" ]]; then
+            printf '%s\n' "${GENERAL_INPUT}" > "${GENERAL}"
+          elif [[ -n "${PR}" ]]; then
+            git show "origin/${RELEASE_BRANCH}:.release/manifest.json" | jq -r '.general' > "${GENERAL}"
+          else
+            ARGS=() # keeps the text of a merged release that was not published
+          fi
+          go run ./tools/changelog prepare "${ARGS[@]}"
+
+      # Created after the steps that download and build code. Pull requests opened
+      # with this token start CI, unlike those opened with GITHUB_TOKEN.
+      - name: Create the release app token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Push the branch and update the pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_BOT: ${{ steps.app.outputs.app-slug }}[bot]
+        run: |
+          set -euo pipefail
+          TITLE="chore(release): $(jq -r '[.releases[].tag] | join(", ")' .release/manifest.json)"
+
+          git config user.name "${APP_BOT}"
+          git config user.email "$(gh api "/users/${APP_BOT}" --jq '.id')+${APP_BOT}@users.noreply.github.com"
+          git switch --quiet --force-create "${RELEASE_BRANCH}"
+          git add --all
+          git commit --quiet --message "${TITLE}"
+          gh auth setup-git
+          git push --force origin "HEAD:refs/heads/${RELEASE_BRANCH}"
+
+          BODY="${RUNNER_TEMP}/body.md"
+          {
+            cat .release/notes.md
+            echo
+            echo "---"
+            if git diff --quiet origin/main HEAD -- .release/manifest.json; then
+              echo "> [!IMPORTANT]"
+              echo "> These versions were merged before but not published. Merging this pull request does **not** start the publication: run **Actions → Release → Run workflow** afterwards."
+            else
+              echo "Merging this pull request publishes the release."
+            fi
+            echo
+            echo "It is rebuilt on every push to \`main\`; do not edit the branch by hand. See [RELEASING.md](https://github.com/${GH_REPO}/blob/main/docs/RELEASING.md)."
+          } > "${BODY}"
+          if [[ -n "${PR}" ]]; then
+            gh api --method PATCH "repos/${GH_REPO}/pulls/${PR}" -f title="${TITLE}" -F body=@"${BODY}" --jq '.html_url'
+          else
+            gh api --method POST "repos/${GH_REPO}/pulls" -f base=main -f head="${RELEASE_BRANCH}" \
+              -f title="${TITLE}" -F body=@"${BODY}" --jq '.html_url'
+          fi

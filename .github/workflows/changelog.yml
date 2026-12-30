@@ -1,0 +1,40 @@
+name: Changelog
+
+# Separate from ci.yml because the result depends on the title and the labels of
+# the pull request, so it must also run when only those change.
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ opened, synchronize, reopened, edited, labeled, unlabeled ]
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: '1.26.12'
+
+jobs:
+  # The rules are implemented in tools/changelog and described in
+  # docs/CHANGELOG_AND_RELEASES.md. Maintainers can set the labels
+  # "skip-changelog" and "major-release".
+  changelog-required:
+    name: Changelog entry required
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Check the changelog entries
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: go run ./tools/changelog check-pr --base "origin/${BASE}" --title "${TITLE}" --labels "${LABELS}"

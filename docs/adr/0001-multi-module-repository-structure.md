@@ -69,14 +69,15 @@ use (
     ./examples/gin-service
     ./examples/vanilla-service
     ./integrations/gin
+    ./tools
 )
 ```
 
 `go.work` is committed to the repository and **does not affect consumers** (Go ignores
 the workspace when the module is installed as a dependency). `replace` directives are
-never put into a module's `go.mod`. A temporary `replace` in `go.work` is only needed
-while a module requires a version of another module that is not tagged yet; see
-[Pinning an unreleased version](../RELEASING.md#pinning-an-unreleased-version).
+never put into a module's `go.mod`. A `replace` in `go.work` is only needed for a version
+that is not tagged yet; the release tooling writes it, see
+[The `replace` directives in `go.work`](../RELEASING.md#the-replace-directives-in-gowork).
 
 ### Layout
 
@@ -116,6 +117,8 @@ the repository:
 Rules:
 
 - **An integration release does not require a core release** if the core did not change.
+- **A release of a dependency releases its dependents** as patches, so that the latest
+  version of every module works with, and requires, the latest version of the others.
 - **Go rule for major versions (≥ v2):** the module path must end with the suffix
   `/vN`, or `go get` will not resolve the version. Example: the module
   `github.com/shopware/sdk-go/integrations/fiber/v2` is tagged as
@@ -133,6 +136,11 @@ Rules:
 (a matrix over `.`, `integrations/gin` and `clients/adminapi`), and builds every
 example. Modules are tagged independently with the path prefix
 (`integrations/gin/vX.Y.Z`), as described in [RELEASING.md](../RELEASING.md).
+
+Releases are automated with a generated pull request: versions are derived from
+`.changelog/*.json` fragments, `.github/workflows/prepare-release.yml` puts them into one
+commit, and merging it lets `.github/workflows/release.yml` tag all affected modules on that
+commit and publish an umbrella GitHub Release. See [RELEASING.md](../RELEASING.md).
 
 ---
 
