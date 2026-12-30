@@ -3,13 +3,10 @@
 This repository is a **multi-module Go workspace**. Each module is versioned and
 released independently. See [ADR 0001](adr/0001-multi-module-repository-structure.md).
 
-> **Releases are automated.** In normal operation you do not run the commands
-> below by hand — contributors add `.changelog/*.json` fragments and a maintainer
-> runs **Actions → Release → Run workflow**, which derives versions, generates
-> the notes, tags the modules and publishes the GitHub Release. See
-> [CHANGELOG_AND_RELEASES.md](CHANGELOG_AND_RELEASES.md). The sections below are
-> the reference for the conventions that automation follows (and the manual
-> fallback).
+> **In short:** feature PRs add `.changelog/*.json` fragments and never touch versions.
+> A maintainer runs **Actions → Prepare release**, reviews the generated pull request and
+> merges it. Merging publishes the release. How to write fragments is described in
+> [CHANGELOG_AND_RELEASES.md](CHANGELOG_AND_RELEASES.md).
 
 ## Modules
 
@@ -34,9 +31,11 @@ Use annotated (`-a`) or signed (`-s`) tags. A tag is permanent: once a version h
 pushed (and fetched by the Go proxy), it cannot be moved or reused — fix mistakes with
 a new patch version.
 
-A module is only released when it changed. An integration release does **not**
-require a core release unless the core changed, and a core release does not require a
-new client unless the client changed.
+A module is released when it changed or when a module it depends on is released. In the
+second case it gets a patch version that requires the new dependency; otherwise
+`go get .../integrations/gin@latest` would keep installing the old core. It does not work
+the other way round: an integration release does not cause a core release, and a core
+release does not cause a client release.
 
 ### Major versions (v2+)
 
@@ -59,67 +58,76 @@ clients/adminapi  ←  sdk-go (core)  ←  integrations/gin  ←  examples/*
 ```
 
 The client never imports the core, and the core never imports an integration.
-**Always tag in this order** (client, then core, then integrations): a module's tag
-must only point at a commit whose `go.mod` requires versions that already exist,
-otherwise `go get` of the new version fails for consumers.
+All tags of a release point at the same commit, and its `go.mod` files require exactly the
+versions released with it. The tags are pushed in one atomic operation, so there is no
+moment when a module requires a version that does not exist.
 
 ## Release workflow
 
-A module that needs a newer version of another module in this repository gets it in
-one of two ways.
+1. **Feature PRs** contain code and a changelog fragment. They do not change the versions
+   of this repository's modules in `go.mod`, and they do not add a `replace`: `go.work`
+   builds everything from local source.
+2. **Prepare.** Run **Actions → Prepare release → Run workflow**, optionally with text for
+   the *General Highlights*. The workflow opens the pull request `chore(release): …` from
+   the branch `release/next`. It contains everything the release needs in one commit:
 
-### A. Pin ahead (recommended)
+   | File | Change |
+   |------|--------|
+   | `go.mod` of the released modules and the examples | `require` the new versions |
+   | `go.sum` | checksums of the new versions, computed before they are published |
+   | `go.work` | a `replace` for each new version, see [below](#the-replace-directives-in-gowork) |
+   | `.release/manifest.json` | the versions to tag |
+   | `.release/notes.md` | the release notes, also shown in the PR description |
 
-The feature PR already sets the **upcoming** versions:
+3. **Review and merge** it like any other PR. Do not edit the branch by hand. To change the
+   release, merge a PR with another fragment into `main`; the release PR is rebuilt on every
+   push to `main`. The CI job *Release PR is consistent* fails when the PR is stale.
+4. **Publish.** Merging starts the **Release** workflow. It verifies the merge commit, tags
+   every module and the umbrella release on it, creates the
+   [GitHub Release](#github-releases) and requests the new versions from
+   `proxy.golang.org`.
 
-- the `require` lines in every `go.mod` that depends on the changed modules
-  (other modules and the examples), and
-- a temporary `replace` for each not-yet-existing version in `go.work`
-  (see [Pinning an unreleased version](#pinning-an-unreleased-version)).
+To cancel a release, close the pull request.
 
-CI builds against the local source through `go.work`, so the not-yet-existing
-versions are never downloaded. After the PR is merged, all modules are tagged on the
-**same merge commit**, in dependency order.
+### When something fails
 
-The **Release** workflow automates steps 4–5: the PR adds changelog fragments for every
-module it pins ahead, and the workflow derives the same versions, checks them against
-the pinned `require`s (release-order guard) and tags in dependency order. See
-[CHANGELOG_AND_RELEASES.md](CHANGELOG_AND_RELEASES.md#release-order-guard). Step 6
-stays manual; the workflow reminds you when `go.work` still has a `replace`.
+- **The Release workflow failed.** Re-run it. Either all tags were pushed or none, and
+  existing tags are left alone.
+- **The release commit does not verify.** Nothing was tagged. Run *Prepare release* again
+  and merge the new PR. If only checksums changed, the merge does not start the Release
+  workflow; start it with **Run workflow**.
+- **A published version is broken.** Release a new patch version. Tags are never moved.
 
-Manual release checklist (fallback):
+### Without the workflows
 
-1. Merge the PR and wait until CI on `main` is green. Never tag a red commit.
-2. Update your local `main`: `git checkout main && git pull origin main`.
-3. Check that every `require` names the versions you are about to tag:
-   `grep -rn "shopware/sdk-go" go.work go.mod */*/go.mod`.
-4. Tag and push in dependency order, each tag on the merge commit:
+A maintainer who may create release tags can do the same from a clean, up-to-date checkout:
 
-   ```bash
-   git tag -a clients/adminapi/v1.1.0 -m "clients/adminapi v1.1.0"
-   git push origin clients/adminapi/v1.1.0
-   git tag -a v1.2.0 -m "sdk-go v1.2.0"
-   git push origin v1.2.0
-   git tag -a integrations/gin/v1.2.0 -m "integrations/gin v1.2.0"
-   git push origin integrations/gin/v1.2.0
-   ```
+```bash
+git switch -c release/next origin/main
+make release-prepare                  # writes the files listed above
+git add --all && git commit -m "chore(release): ..."
+# open a PR, merge it, then:
+git switch main && git pull
+make changelog ARGS="publish"         # verifies and lists the tags
+make changelog ARGS="publish --push"  # creates and pushes them
+```
 
-   Skip the modules that did not change.
-5. Create the umbrella GitHub Release (see [GitHub Releases](#github-releases)).
-6. Open a follow-up PR that removes the temporary `replace` lines from `go.work`. The
-   versions now exist, so the workspace resolves them without help.
+Then create the GitHub Release for the `release-*` tag with `.release/notes.md` as its
+description.
 
-### B. Pin after
+### One-time GitHub setup
 
-If the feature PR did not pin the new versions:
+`main` accepts only pull requests, and the *Release tags* ruleset restricts who may create
+tags. The workflows therefore use a GitHub App instead of `GITHUB_TOKEN`:
 
-1. Tag and push the lower module (for example `clients/adminapi/v1.1.0`).
-2. Open a PR that bumps the `require` in the dependent modules and the examples
-   (`go get github.com/shopware/sdk-go/clients/adminapi@v1.1.0 && go mod tidy`).
-3. Merge it, then tag the dependent module (for example `v1.4.0`), and repeat for the
-   next level (`integrations/gin`) if it needs the new core.
-
-This needs one extra PR per dependency level, but no temporary `replace`.
+1. Create a GitHub App with the repository permissions **Contents: write** and
+   **Pull requests: write**, and install it on this repository only.
+2. Add the app to the bypass list of the *Release tags* ruleset. It needs **no** bypass for
+   `main`.
+3. Create the environment `release`, limited to the branch `main`, with the variable
+   `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY`.
+4. Add *Release PR is consistent*, *Validate changelog fragments*, *Changelog entry
+   required* and *Lint (tools)* to the required status checks.
 
 ## Local development & `go.work`
 
@@ -127,27 +135,22 @@ Local development uses the committed [`go.work`](../go.work). It lists every mod
 the repository in `use`, so builds and tests always run against the local source. No
 module `go.mod` carries a `replace` directive: it would reach consumers.
 
+### The `replace` directives in `go.work`
+
 Go still reads the `go.mod` of every version a module lists in `require` to build the
-module graph. For released versions it gets them from the Go module proxy, so
-`go.work` needs nothing else.
-
-### Pinning an unreleased version
-
-With [pin ahead](#a-pin-ahead-recommended), a module requires a version that is not
-tagged yet, for example core `v1.4.0`. Go cannot download its `go.mod`, so the PR adds
-a temporary `replace` to `go.work`:
+module graph. The release PR requires versions that are not tagged yet, so Go cannot
+download them, and the PR adds a `replace` for each:
 
 ```
 replace github.com/shopware/sdk-go v1.4.0 => .
 ```
 
-- Pin the exact version: Go rejects a versionless `replace` for a module that is
-  already in `use`.
-- Keep it in lockstep with the `require`; a `replace` for another version has no effect.
-- Remove it in the first PR after the tags are pushed.
+They stay in `go.work` after the release, where they have no effect: the workspace uses the
+local source anyway. The next release replaces them. Do not edit them by hand.
 
-The example Docker images download the published modules, so they cannot build an
-example that requires an unreleased version until its tag exists.
+The only `replace` to add yourself is for a **new module** that another module requires
+before its first release. Pin the exact version: Go rejects a versionless `replace` for a
+module that is already in `use`.
 
 ## GitHub Releases
 
@@ -182,34 +185,11 @@ per change, labeled **Feature**, **Bug Fix**, **Documentation**, **Dependency**,
   * **Documentation**: Document router group usage.
 ```
 
-### Creating the release
-
-Normally the **Release** workflow does this (Actions → Release → Run workflow) —
-it generates the notes from the changelog fragments (into a temporary file that
-is not committed) and runs the command below for you. See
-[CHANGELOG_AND_RELEASES.md](CHANGELOG_AND_RELEASES.md).
-
-Manual fallback — generate the notes and point the umbrella tag at the same
-commit that carries the module tags:
-
-```bash
-# Generate the notes body from the changelog fragments.
-make changelog-gen > notes.md   # or: cd tools && go run ./changelog gen
-
-gh release create release-2026-07-08 \
-  --target main \
-  --title "Release (2026-07-08)" \
-  --notes-file notes.md
-```
-
-or via the GitHub UI: **Releases → Draft a new release**, type the umbrella tag
-name (GitHub creates it on publish), set the title and paste the notes.
-
 ## CI
 
 `.github/workflows/ci.yml` runs lint, test, vulnerability scan, benchmarks and build per
 module via a matrix. Coverage gating runs for the core module and `clients/adminapi`. It also validates
-changelog fragments and requires one on user-visible PRs.
+changelog fragments, requires one on user-visible PRs, and checks that a release PR is up to date.
 
 ## Adding a new module
 
@@ -220,8 +200,8 @@ own PR, before the code that uses it:
    same `go` directive as the other modules, plus `README.md` and a copy of `LICENSE`
    (pkg.go.dev looks for a license in each module).
 2. Add it to `use` in [`go.work`](../go.work). Until its first tag exists, a module
-   that requires it needs a temporary `replace` (see
-   [Pinning an unreleased version](#pinning-an-unreleased-version)).
+   that requires it needs a `replace` (see
+   [The `replace` directives in `go.work`](#the-replace-directives-in-gowork)).
 3. Register it in CI and tooling:
    - the module matrices in `.github/workflows/ci.yml` (lint, vuln, test, benchmarks,
      build);
@@ -235,5 +215,5 @@ own PR, before the code that uses it:
    module changes the dependency direction.
 5. Decide the first version: start at `v0.x` while the API may still change, and reach
    `v1.0.0` before a stable module exposes its types in its public API.
-6. Release it with its first tag `<path>/vX.Y.Z`, following the
-   [dependency order](#dependency-order).
+6. Add a changelog fragment for it. A module without any tag is only released when a
+   fragment names it, never because a dependency was released.

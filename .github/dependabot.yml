@@ -50,14 +50,15 @@ updates:
         update-types:
           - "patch"
 
-  # Examples are not published, so their `go` directive may follow their
-  # dependencies. Kept separate so example-only bumps never share a PR with
+  # Examples and tools are not published, so their `go` directive may follow
+  # their dependencies. Kept separate so these bumps never share a PR with
   # library bumps.
   - package-ecosystem: "gomod"
     directories:
       - "/examples/admin-extension"
       - "/examples/gin-service"
       - "/examples/vanilla-service"
+      - "/tools"
     schedule:
       interval: "weekly"
       day: "wednesday"

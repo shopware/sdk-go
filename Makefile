@@ -6,7 +6,8 @@
 CI := .github/scripts/ci.sh
 
 .PHONY: build test vet ci-test secrets \
-	changelog changelog-new changelog-new-major changelog-validate changelog-plan changelog-gen
+	changelog changelog-new changelog-new-major changelog-validate changelog-plan changelog-gen \
+	release-prepare release-check
 
 build:
 	@bash $(CI) build
@@ -57,3 +58,12 @@ changelog-plan:
 # Print the generated release-notes body to stdout.
 changelog-gen:
 	@cd tools && $(CHANGELOG) gen $(ARGS)
+
+# Write the release commit's files (versions, go.sum, go.work, .release/) to the
+# working tree. CI does this in the "Prepare release" workflow.
+release-prepare:
+	@cd tools && $(CHANGELOG) prepare $(ARGS)
+
+# Verify that HEAD is an up-to-date release commit.
+release-check:
+	@cd tools && $(CHANGELOG) prepare --check

@@ -31,12 +31,15 @@ type Module struct {
 	// for gin (tag integrations/gin/v1.2.3), "clients/adminapi/" for the client.
 	TagPrefix string
 	// DependsOn lists the repo-relative dirs of other modules this one requires
-	// (via its go.mod). Used by the release-order guard: when releasing this
-	// module, each dependency's required version must already be tagged or be
-	// released in the same run. The client has none; core depends on the
-	// client; gin depends on core and the client.
+	// (via its go.mod). When one of them is released, this module is released
+	// too, so that it requires the new version. The client has none; core
+	// depends on the client; gin depends on core and the client.
 	DependsOn []string
 }
+
+// coreImportPath is the import path of the core module. The paths of all other
+// modules in the repository start with it.
+const coreImportPath = "github.com/shopware/sdk-go"
 
 // adminAPIDir is the repo-relative directory of the Admin API client module.
 const adminAPIDir = "clients/adminapi"
@@ -47,9 +50,9 @@ const adminAPIDir = "clients/adminapi"
 // always listed after everything in its DependsOn — see "Dependency order" in
 // RELEASING.md.
 var Modules = []Module{
-	{Dir: adminAPIDir, ImportPath: "github.com/shopware/sdk-go/clients/adminapi", TagPrefix: "clients/adminapi/"},
-	{Dir: ".", ImportPath: "github.com/shopware/sdk-go", TagPrefix: "", DependsOn: []string{adminAPIDir}},
-	{Dir: "integrations/gin", ImportPath: "github.com/shopware/sdk-go/integrations/gin", TagPrefix: "integrations/gin/", DependsOn: []string{".", adminAPIDir}},
+	{Dir: adminAPIDir, ImportPath: coreImportPath + "/clients/adminapi", TagPrefix: "clients/adminapi/"},
+	{Dir: ".", ImportPath: coreImportPath, TagPrefix: "", DependsOn: []string{adminAPIDir}},
+	{Dir: "integrations/gin", ImportPath: coreImportPath + "/integrations/gin", TagPrefix: "integrations/gin/", DependsOn: []string{".", adminAPIDir}},
 }
 
 func moduleByDir(dir string) (Module, bool) {
@@ -254,13 +257,27 @@ type Release struct {
 	Next       SemVer
 	Bump       bump
 	EntryCount int
+	// Updates are the dependencies from this repository released in the same
+	// run. The module's go.mod is set to require these versions.
+	Updates []Requirement
+}
+
+// Requirement is a module version required in a go.mod.
+type Requirement struct {
+	ImportPath string
+	Version    SemVer
 }
 
 // ComputeReleases determines, from the pending entries and each module's
-// current version, which modules must be released and at what version. Modules
-// with no entries are omitted. It returns an error if any contributing entry
-// requests a major bump (majors require manual /vN module path migration and
-// are not automated).
+// current version, which modules must be released and at what version.
+//
+// A module without entries is released as a patch when one of its dependencies
+// is released, so that its users get the new version of the dependency as well.
+// This does not apply to a module that was never tagged: its first release must
+// be requested by an entry. All other modules without entries are omitted.
+//
+// It returns an error if any contributing entry requests a major bump (majors
+// require manual /vN module path migration and are not automated).
 func ComputeReleases(entries []Entry, current map[string]SemVer) ([]Release, error) {
 	maxBump := map[string]bump{}
 	count := map[string]int{}
@@ -275,70 +292,38 @@ func ComputeReleases(entries []Entry, current map[string]SemVer) ([]Release, err
 	}
 
 	var releases []Release
-	for _, m := range Modules { // registry order = tag/notes order
-		b, ok := maxBump[m.Dir]
-		if !ok || b == bumpNone {
+	next := map[string]SemVer{}
+	for _, m := range Modules { // registry order = dependencies first
+		var updates []Requirement
+		for _, depDir := range m.DependsOn {
+			if v, releasing := next[depDir]; releasing {
+				dep, _ := moduleByDir(depDir)
+				updates = append(updates, Requirement{ImportPath: dep.ImportPath, Version: v})
+			}
+		}
+
+		b := maxBump[m.Dir]
+		if _, tagged := current[m.Dir]; b == bumpNone && tagged && len(updates) > 0 {
+			b = bumpPatch
+		}
+		if b == bumpNone {
 			continue
 		}
 		if b == bumpMajor {
 			return nil, fmt.Errorf("module %q requests a major bump; major releases require a manual /vN module-path migration (see docs/RELEASING.md) and are not automated", m.Dir)
 		}
 		cur := current[m.Dir] // zero value v0.0.0 if module was never tagged
+		next[m.Dir] = cur.apply(b)
 		releases = append(releases, Release{
 			Module:     m,
 			Current:    cur,
-			Next:       cur.apply(b),
+			Next:       next[m.Dir],
 			Bump:       b,
 			EntryCount: count[m.Dir],
+			Updates:    updates,
 		})
 	}
 	return releases, nil
-}
-
-// RequiredVersionFunc returns the version of dependency importPath required by
-// the module in dir (from its go.mod), and whether such a require exists.
-type RequiredVersionFunc func(dir, importPath string) (SemVer, bool, error)
-
-// CheckDependencies enforces the release-order guard: for every module being
-// released that depends on another module, the dependency version pinned in
-// its go.mod must either already be tagged (<= the dependency's latest tag) or
-// be the exact version the dependency is being released at in this same run.
-// Because modules are tagged in registry order (dependencies first), a
-// dependency released in the same run is already tagged by the time the
-// dependent is.
-func CheckDependencies(releases []Release, current map[string]SemVer, required RequiredVersionFunc) error {
-	releasing := map[string]SemVer{}
-	for _, r := range releases {
-		releasing[r.Module.Dir] = r.Next
-	}
-	for _, r := range releases {
-		for _, depDir := range r.Module.DependsOn {
-			dep, known := moduleByDir(depDir)
-			if !known {
-				return fmt.Errorf("module %q declares unknown dependency %q", r.Module.Dir, depDir)
-			}
-			reqVer, found, err := required(r.Module.Dir, dep.ImportPath)
-			if err != nil {
-				return err
-			}
-			if !found {
-				continue // dependent does not require this module — nothing to guard
-			}
-			// (a) already tagged: required <= dependency's latest existing tag.
-			if cur, ok := current[depDir]; ok && !cur.Less(reqVer) {
-				continue
-			}
-			// (b) being released now at exactly the required version.
-			if next, ok := releasing[depDir]; ok && next == reqVer {
-				continue
-			}
-			return fmt.Errorf(
-				"module %q requires %s %s, which is neither already tagged nor being released in this run; "+
-					"release %s first (or bump %s/go.mod once %s is tagged)",
-				r.Module.Dir, dep.ImportPath, reqVer, dep.ImportPath, r.Module.Dir, dep.ImportPath)
-		}
-	}
-	return nil
 }
 
 // notesVersion renders the version as it appears in the release notes and git
@@ -377,6 +362,11 @@ func RenderNotes(entries []Entry, releases []Release, general string) string {
 			for _, e := range byModule[r.Module.Dir] {
 				if changeType(e.Type) == ct {
 					descs = append(descs, e.Description)
+				}
+			}
+			if ct == typeDependency {
+				for _, u := range r.Updates {
+					descs = append(descs, fmt.Sprintf("Require `%s` %s.", u.ImportPath, u.Version))
 				}
 			}
 			sort.Strings(descs)

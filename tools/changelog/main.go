@@ -26,11 +26,11 @@ const (
 // changelogDir returns the absolute .changelog directory, anchored to the git
 // repository root so the tool works regardless of the current directory.
 func changelogDir() (string, error) {
-	root, err := git("rev-parse", "--show-toplevel")
+	root, err := repoRoot()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(strings.TrimSpace(root), changelogDirName), nil
+	return filepath.Join(root, changelogDirName), nil
 }
 
 func main() {
@@ -48,6 +48,10 @@ func main() {
 		err = cmdPlan(os.Args[2:])
 	case "gen":
 		err = cmdGen(os.Args[2:])
+	case "prepare":
+		err = cmdPrepare(os.Args[2:])
+	case "publish":
+		err = cmdPublish(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -76,6 +80,15 @@ Usage:
       Print the modules that would be released and their next versions.
   changelog gen [--since <ref>] [--general <file>]
       Print the GitHub Release body (Module Highlights) to stdout.
+  changelog prepare [--general-file <file>] [--check]
+      Write everything the release commit needs: versions in go.mod, go.sum and
+      go.work, .release/manifest.json and .release/notes.md. With --check only
+      verify that the current commit already contains exactly that.
+  changelog publish [--push]
+      Verify the release commit (HEAD) and list the tags described by its
+      manifest. With --push create them and push them in one atomic operation.
+
+--since defaults to the latest release-* tag.
 
 Fragment types: feature, bugfix, documentation, dependency, release
 See docs/CHANGELOG_AND_RELEASES.md.
@@ -196,12 +209,12 @@ func cmdPlan(args []string) error {
 	var since, format string
 	bindFlags(args, map[string]*string{"since": &since, "format": &format})
 
-	entries, releases, err := load(since)
+	entries, releases, since, err := load(since)
 	if err != nil {
 		return err
 	}
 	if len(releases) == 0 {
-		return fmt.Errorf("nothing to release: no fragments since %s", describeSince(since))
+		return errNothingToRelease(since)
 	}
 
 	if format == "json" {
@@ -230,8 +243,11 @@ func cmdPlan(args []string) error {
 	fmt.Fprintf(os.Stdout, "Pending fragments: %d\n", len(entries))
 	fmt.Fprintln(os.Stdout, "Modules to release:")
 	for _, r := range releases {
-		fmt.Fprintf(os.Stdout, "  %-40s %s -> %s (%s, %d entr%s)\n",
-			r.Module.ImportPath, r.Current, r.Next, r.Bump, r.EntryCount, plural(r.EntryCount))
+		reason := fmt.Sprintf("%d entr%s", r.EntryCount, plural(r.EntryCount))
+		if r.EntryCount == 0 {
+			reason = "dependency update"
+		}
+		fmt.Fprintf(os.Stdout, "  %-48s %s -> %s (%s, %s)\n", r.Module.ImportPath, r.Current, r.Next, r.Bump, reason)
 	}
 	return nil
 }
@@ -242,12 +258,12 @@ func cmdGen(args []string) error {
 	var since, generalFile string
 	bindFlags(args, map[string]*string{"since": &since, "general": &generalFile})
 
-	entries, releases, err := load(since)
+	entries, releases, since, err := load(since)
 	if err != nil {
 		return err
 	}
 	if len(releases) == 0 {
-		return fmt.Errorf("nothing to release: no fragments since %s", describeSince(since))
+		return errNothingToRelease(since)
 	}
 	var general string
 	if generalFile != "" {
@@ -263,12 +279,19 @@ func cmdGen(args []string) error {
 
 // ---- shared load -----------------------------------------------------------
 
-// load gathers pending fragments (added since the given ref, or all when since
-// is empty) and computes the releases against the current module tags.
-func load(since string) ([]Entry, []Release, error) {
+// load gathers pending fragments and computes the releases against the current
+// module tags. An empty since means the latest release-* tag, or every fragment
+// before the first release. The ref actually used is returned.
+func load(since string) ([]Entry, []Release, string, error) {
+	if since == "" {
+		var err error
+		if since, err = latestReleaseTag(); err != nil {
+			return nil, nil, "", err
+		}
+	}
 	files, err := fragmentsSince(since)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	var entries []Entry
 	var problems []string
@@ -285,40 +308,33 @@ func load(since string) ([]Entry, []Release, error) {
 		entries = append(entries, e)
 	}
 	if len(problems) > 0 {
-		return nil, nil, fmt.Errorf("invalid fragments:\n\t%s", strings.Join(problems, "\n\t"))
+		return nil, nil, "", fmt.Errorf("invalid fragments:\n\t%s", strings.Join(problems, "\n\t"))
 	}
 
 	current, err := currentVersions()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	releases, err := ComputeReleases(entries, current)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
-	if err = CheckDependencies(releases, current, requiredVersionFromGoMod); err != nil {
-		return nil, nil, err
-	}
-	return entries, releases, nil
+	return entries, releases, since, nil
 }
 
-// requiredVersionFromGoMod reads <repo-root>/<dir>/go.mod and returns the
-// version required for importPath, if present.
-func requiredVersionFromGoMod(dir, importPath string) (SemVer, bool, error) {
-	root, err := git("rev-parse", "--show-toplevel")
+// latestReleaseTag returns the newest release-* tag in the history of HEAD, or
+// "" before the first release.
+func latestReleaseTag() (string, error) {
+	out, err := git("for-each-ref", "--merged=HEAD", "--sort=-creatordate", "--format=%(refname:short)", "refs/tags/"+umbrellaPrefix+"*")
 	if err != nil {
-		return SemVer{}, false, err
+		return "", err
 	}
-	goMod := filepath.Join(strings.TrimSpace(root), dir, "go.mod")
-	b, err := os.ReadFile(goMod)
-	if err != nil {
-		return SemVer{}, false, err
-	}
-	v, found, err := parseRequiredVersion(b, importPath)
-	if err != nil {
-		return SemVer{}, false, fmt.Errorf("%s: %w", goMod, err)
-	}
-	return v, found, nil
+	tag, _, _ := strings.Cut(out, "\n")
+	return tag, nil
+}
+
+func errNothingToRelease(since string) error {
+	return fmt.Errorf("nothing to release: no fragments since %s", describeSince(since))
 }
 
 // parseRequiredVersion finds the version required for importPath in go.mod
@@ -366,11 +382,10 @@ func fragmentsSince(ref string) ([]string, error) {
 	if ref == "" {
 		return allFragmentFiles()
 	}
-	root, err := git("rev-parse", "--show-toplevel")
+	root, err := repoRoot()
 	if err != nil {
 		return nil, err
 	}
-	root = strings.TrimSpace(root)
 	// Run the diff *at the repo root* with a repo-relative pathspec. This makes
 	// the result independent of the caller's working directory.
 	out, err := git("-C", root, "diff", "--diff-filter=A", "--name-only", ref+"..HEAD", "--", changelogDirName)
@@ -454,13 +469,34 @@ func stripModulePrefix(tag string, m Module) (string, bool) {
 	return strings.TrimPrefix(tag, m.TagPrefix), true
 }
 
+// repoRoot returns the absolute path of the git repository root.
+func repoRoot() (string, error) {
+	root, err := git("rev-parse", "--show-toplevel")
+	return strings.TrimSpace(root), err
+}
+
+// git runs git in the current directory.
 func git(args ...string) (string, error) {
-	cmd := exec.CommandContext(context.Background(), "git", args...)
+	return command{}.run("git", args...)
+}
+
+// command describes where and how to run a program: in dir (the current
+// directory when empty), with env added to the environment.
+type command struct {
+	dir string
+	env []string
+}
+
+// run returns the standard output. The error contains the standard error.
+func (c command) run(name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(context.Background(), name, args...)
+	cmd.Dir = c.dir
+	cmd.Env = append(os.Environ(), c.env...)
 	var out, errb strings.Builder
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
+		return "", fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
 	}
 	return out.String(), nil
 }

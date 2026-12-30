@@ -1,27 +1,26 @@
 name: Release
 
-# Manual release. Versions are NOT entered here — they are derived from the
-# .changelog/*.json fragments merged since the previous release. See
-# docs/CHANGELOG_AND_RELEASES.md.
+# Publishes the release described by .release/manifest.json when the release pull
+# request (prepare-release.yml) is merged: tags every module on the merge commit
+# and creates the GitHub Release. See docs/RELEASING.md.
 #
-# Run: Actions -> Release -> Run workflow.
+# If a run fails, re-run it. Tags are pushed all at once or not at all, and a
+# release that is already tagged is not tagged again.
 on:
+  push:
+    branches: [ main ]
+    paths: [ '.release/manifest.json' ]
+  # For a release commit whose manifest did not change since a failed attempt.
   workflow_dispatch:
-    inputs:
-      general_highlights:
-        description: 'Optional markdown for the "General Highlights" section (repo-wide notes). Leave blank to omit.'
-        required: false
-        type: string
-      dry_run:
-        description: 'Print the plan and notes without creating tags or the release.'
-        required: false
-        type: boolean
-        default: false
 
-# contents: write is required to push module tags and create the GitHub Release.
-# No commit is ever pushed to a branch — only tags and the release are created.
+# Tags and the release are created with the token of the release app: the
+# "Release tags" ruleset does not let GITHUB_TOKEN create them.
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
   GO_VERSION: '1.26.12'
@@ -29,12 +28,15 @@ env:
 jobs:
   release:
     name: Release
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # full history + all tags for diff/version computation
+          fetch-depth: 0 # full history + all tags to verify the release commit
+          persist-credentials: false
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -42,117 +44,55 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: true
 
-      - name: Determine previous release tag
-        id: prev
-        run: |
-          set -euo pipefail
-          PREV=$(git for-each-ref --sort=-creatordate --format='%(refname:short)' 'refs/tags/release-*' | head -n1 || true)
-          echo "prev=${PREV}" >> "${GITHUB_OUTPUT}"
-          echo "Previous release tag: ${PREV:-<none>}"
+      - name: Verify the release commit
+        run: go run ./tools/changelog publish
 
-      - name: Compute release plan
-        id: plan
+      - name: Create the release app token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Create and push the tags
         env:
-          PREV: ${{ steps.prev.outputs.prev }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_BOT: ${{ steps.app.outputs.app-slug }}[bot]
         run: |
           set -euo pipefail
-          SINCE=()
-          if [[ -n "${PREV}" ]]; then SINCE=(--since "${PREV}"); fi
+          git config user.name "${APP_BOT}"
+          git config user.email "$(gh api "/users/${APP_BOT}" --jq '.id')+${APP_BOT}@users.noreply.github.com"
+          gh auth setup-git
+          go run ./tools/changelog publish --push
 
-          # `plan` fails if there is nothing to release, a major bump is
-          # requested, or the dependency guard is violated.
-          go run ./tools/changelog plan "${SINCE[@]}"
-          go run ./tools/changelog plan --format json "${SINCE[@]}" > plan.json
-          echo "Release plan:"; cat plan.json
-
-      - name: Generate release notes
+      - name: Create the GitHub Release
         env:
-          PREV: ${{ steps.prev.outputs.prev }}
-          GENERAL_INPUT: ${{ inputs.general_highlights }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
-          SINCE=()
-          if [[ -n "${PREV}" ]]; then SINCE=(--since "${PREV}"); fi
-
-          GENERAL=()
-          if [[ -n "${GENERAL_INPUT}" ]]; then
-            printf '%s\n' "${GENERAL_INPUT}" > general.md
-            GENERAL=(--general general.md)
+          TAG=$(git tag --points-at HEAD --list 'release-*' | head -n1)
+          if [[ -z "${TAG}" ]]; then
+            echo "::error::No release-* tag on ${GITHUB_SHA}."
+            exit 1
           fi
-
-          go run ./tools/changelog gen "${SINCE[@]}" "${GENERAL[@]}" > body.md
-          echo "----- release notes -----"; cat body.md
-
-      - name: Dry run summary
-        if: ${{ inputs.dry_run }}
-        run: |
-          set -euo pipefail
-          echo "DRY RUN — no tags or release will be created."
-          echo "Module tags that would be created:"
-          jq -r '.[] | "  " + .tag' plan.json
-
-      - name: Create and push module tags
-        if: ${{ !inputs.dry_run }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          # The tool emits modules in dependency order (clients/adminapi, core,
-          # integrations), so each dependency is tagged before its dependents.
-          # Annotated tags, messages as in docs/RELEASING.md ("sdk-go v1.1.0",
-          # "clients/adminapi v1.0.0").
-          while IFS=$'\t' read -r tag msg; do
-            echo "Tagging ${tag} at ${GITHUB_SHA}"
-            git tag -a "${tag}" -m "${msg}" "${GITHUB_SHA}"
-            git push origin "${tag}"
-          done < <(jq -r '.[] | [.tag, ((if .dir == "." then "sdk-go" else .dir end) + " " + .next)] | @tsv' plan.json)
-
-      - name: Create umbrella GitHub Release
-        if: ${{ !inputs.dry_run }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          DATE=$(date -u +%F)
-          NAME="${DATE}"
-          if git rev-parse -q --verify "refs/tags/release-${DATE}" >/dev/null; then
-            n=2
-            while git rev-parse -q --verify "refs/tags/release-${DATE}.${n}" >/dev/null; do
-              n=$((n + 1))
-            done
-            NAME="${DATE}.${n}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "The GitHub Release ${TAG} already exists."
+            exit 0
           fi
-          UMBRELLA="release-${NAME}"
-          echo "Creating ${UMBRELLA}"
-          gh release create "${UMBRELLA}" \
-            --target "${GITHUB_SHA}" \
-            --title "Release (${NAME})" \
-            --notes-file body.md
+          gh release create "${TAG}" \
+            --verify-tag \
+            --title "Release (${TAG#release-})" \
+            --notes-file .release/notes.md
 
       - name: Warm proxy.golang.org (best effort)
-        if: ${{ !inputs.dry_run }}
         continue-on-error: true
         run: |
           set -uo pipefail
           # Fetching each new version through the proxy makes it available to
           # `go get` right away and lets pkg.go.dev pick it up. Run outside the
           # repository: in workspace mode Go resolves the modules to local source.
-          while read -r line; do
-            mod=$(echo "${line}" | jq -r '.importPath')
-            ver=$(echo "${line}" | jq -r '.next')
-            echo "warming ${mod}@${ver}"
-            (cd "${RUNNER_TEMP}" && GOWORK=off GOPROXY=https://proxy.golang.org go list -m "${mod}@${ver}") || true
-          done < <(jq -c '.[]' plan.json)
-
-      # Pin ahead adds temporary go.work replaces for versions that were not
-      # tagged yet (docs/RELEASING.md). They exist now, so the replaces must go.
-      # The workflow never pushes commits, so this only reminds the maintainer.
-      - name: Remind about temporary go.work replaces
-        if: ${{ !inputs.dry_run }}
-        run: |
-          set -euo pipefail
-          if grep -q '^[[:space:]]*replace' go.work; then
-            echo "::notice file=go.work::go.work still has replace directives. Remove the temporary replaces for the versions released now in a follow-up PR (docs/RELEASING.md, pin ahead)."
-            grep -n 'replace' go.work
-          fi
+          while read -r version; do
+            echo "warming ${version}"
+            (cd "${RUNNER_TEMP}" && GOWORK=off GOPROXY=https://proxy.golang.org go list -m "${version}") || true
+          done < <(jq -r '.releases[] | .importPath + "@" + .version' .release/manifest.json)

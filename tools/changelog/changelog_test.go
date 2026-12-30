@@ -1,11 +1,15 @@
 package main
 
 import (
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseSemVer(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		in      string
 		want    SemVer
@@ -19,18 +23,22 @@ func TestParseSemVer(t *testing.T) {
 		{"v1.2.3.4", SemVer{}, true}, // too many parts
 	}
 	for _, tt := range tests {
-		got, err := ParseSemVer(tt.in)
-		if (err != nil) != tt.wantErr {
-			t.Errorf("ParseSemVer(%q) err=%v wantErr=%v", tt.in, err, tt.wantErr)
-			continue
-		}
-		if err == nil && got != tt.want {
-			t.Errorf("ParseSemVer(%q)=%v want %v", tt.in, got, tt.want)
-		}
+		t.Run(tt.in, func(t *testing.T) {
+			t.Parallel()
+			got, err := ParseSemVer(tt.in)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
 
 func TestSemVerApply(t *testing.T) {
+	t.Parallel()
+
 	base := SemVer{1, 2, 3}
 	cases := map[bump]SemVer{
 		bumpNone:  {1, 2, 3},
@@ -39,13 +47,13 @@ func TestSemVerApply(t *testing.T) {
 		bumpMajor: {2, 0, 0},
 	}
 	for b, want := range cases {
-		if got := base.apply(b); got != want {
-			t.Errorf("apply(%s)=%v want %v", b, got, want)
-		}
+		assert.Equal(t, want, base.apply(b), "apply(%s)", b)
 	}
 }
 
 func TestEntryValidate(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name  string
 		entry Entry
@@ -61,106 +69,133 @@ func TestEntryValidate(t *testing.T) {
 		{"unknown module", Entry{Type: "feature", Description: "x", Modules: []string{"integrations/fiber"}}, false},
 	}
 	for _, tt := range tests {
-		got := len(tt.entry.Validate()) == 0
-		if got != tt.valid {
-			t.Errorf("%s: valid=%v want %v (issues: %v)", tt.name, got, tt.valid, tt.entry.Validate())
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			issues := tt.entry.Validate()
+			assert.Equal(t, tt.valid, len(issues) == 0, "issues: %v", issues)
+		})
 	}
 }
 
-func TestComputeReleases_MaxBumpPerModule(t *testing.T) {
-	entries := []Entry{
-		{Type: "bugfix", Description: "a", Modules: []string{"."}},  // patch
-		{Type: "feature", Description: "b", Modules: []string{"."}}, // minor -> wins for core
-		{Type: "bugfix", Description: "c", Modules: []string{"integrations/gin"}},
-	}
-	current := map[string]SemVer{
-		".":                {1, 0, 0},
-		"integrations/gin": {1, 0, 0},
-	}
-	releases, err := ComputeReleases(entries, current)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(releases) != 2 {
-		t.Fatalf("got %d releases, want 2", len(releases))
-	}
-	// Core first (registry order), minor bump.
-	if releases[0].Module.Dir != "." || releases[0].Next != (SemVer{1, 1, 0}) {
-		t.Errorf("core release = %v %v", releases[0].Module.Dir, releases[0].Next)
-	}
-	if releases[1].Module.Dir != "integrations/gin" || releases[1].Next != (SemVer{1, 0, 1}) {
-		t.Errorf("gin release = %v %v", releases[1].Module.Dir, releases[1].Next)
-	}
-}
+func TestComputeReleases(t *testing.T) {
+	t.Parallel()
 
-func TestComputeReleases_DependencyOrder(t *testing.T) {
-	// Entries listed dependents-first; releases must still come out in
-	// dependency order: client, core, gin.
-	entries := []Entry{
-		{Type: "bugfix", Description: "g", Modules: []string{"integrations/gin"}},
-		{Type: "feature", Description: "c", Modules: []string{"."}},
-		{Type: "feature", Description: "a", Modules: []string{"clients/adminapi"}},
+	allTagged := map[string]SemVer{
+		"clients/adminapi": {1, 0, 1},
+		".":                {1, 2, 1},
+		"integrations/gin": {1, 2, 1},
 	}
-	current := map[string]SemVer{
-		"clients/adminapi": {1, 0, 0},
-		".":                {1, 3, 0},
-		"integrations/gin": {1, 3, 0},
+	entry := func(typ string, modules ...string) Entry {
+		return Entry{Type: typ, Description: "x", Modules: modules}
 	}
-	releases, err := ComputeReleases(entries, current)
-	if err != nil {
-		t.Fatal(err)
+
+	tests := []struct {
+		name    string
+		entries []Entry
+		current map[string]SemVer
+		want    []string // tags, in tagging order
+	}{
+		{
+			name:    "no entries",
+			current: allTagged,
+		},
+		{
+			name: "the highest bump of a module wins",
+			entries: []Entry{
+				entry("bugfix", "integrations/gin"),
+				entry("feature", "integrations/gin"),
+				entry("documentation", "integrations/gin"),
+			},
+			current: allTagged,
+			want:    []string{"integrations/gin/v1.3.0"},
+		},
+		{
+			name: "entries listed dependents first come out in dependency order",
+			entries: []Entry{
+				entry("bugfix", "integrations/gin"), entry("feature", "."), entry("feature", "clients/adminapi"),
+			},
+			current: allTagged,
+			want:    []string{"clients/adminapi/v1.1.0", "v1.3.0", "integrations/gin/v1.2.2"},
+		},
+		{
+			name:    "a client release also releases core and gin as patches",
+			entries: []Entry{entry("feature", "clients/adminapi")},
+			current: allTagged,
+			want:    []string{"clients/adminapi/v1.1.0", "v1.2.2", "integrations/gin/v1.2.2"},
+		},
+		{
+			name:    "a core release also releases gin, but not the client",
+			entries: []Entry{entry("bugfix", ".")},
+			current: allTagged,
+			want:    []string{"v1.2.2", "integrations/gin/v1.2.2"},
+		},
+		{
+			name:    "a gin release releases nothing else",
+			entries: []Entry{entry("bugfix", "integrations/gin")},
+			current: allTagged,
+			want:    []string{"integrations/gin/v1.2.2"},
+		},
+		{
+			name:    "a dependent keeps the higher bump of its own entries",
+			entries: []Entry{entry("bugfix", "."), entry("feature", "integrations/gin")},
+			current: allTagged,
+			want:    []string{"v1.2.2", "integrations/gin/v1.3.0"},
+		},
+		{
+			name:    "a dependent that was never tagged is not released on its own",
+			entries: []Entry{entry("feature", ".")},
+			current: map[string]SemVer{".": {1, 2, 1}},
+			want:    []string{"v1.3.0"},
+		},
+		{
+			name:    "the first release of a module starts at zero",
+			entries: []Entry{entry("feature", "integrations/gin")},
+			current: map[string]SemVer{},
+			want:    []string{"integrations/gin/v0.1.0"},
+		},
 	}
-	var got []string
-	for _, r := range releases {
-		got = append(got, r.Tag())
-	}
-	want := []string{"clients/adminapi/v1.1.0", "v1.4.0", "integrations/gin/v1.3.1"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("tags = %v, want %v", got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			releases, err := ComputeReleases(tt.entries, tt.current)
+			require.NoError(t, err)
+
+			var got []string
+			for _, r := range releases {
+				got = append(got, r.Tag())
+			}
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
 
 // The tagging order relies on every module being listed after its
 // dependencies in the registry.
 func TestModules_RegistryFollowsDependencyOrder(t *testing.T) {
+	t.Parallel()
+
 	seen := map[string]bool{}
 	for _, m := range Modules {
 		for _, dep := range m.DependsOn {
-			if _, ok := moduleByDir(dep); !ok {
-				t.Errorf("module %q depends on unknown module %q", m.Dir, dep)
-			}
-			if !seen[dep] {
-				t.Errorf("module %q is listed before its dependency %q", m.Dir, dep)
-			}
+			_, known := moduleByDir(dep)
+			assert.True(t, known, "module %q depends on unknown module %q", m.Dir, dep)
+			assert.True(t, seen[dep], "module %q is listed before its dependency %q", m.Dir, dep)
 		}
 		seen[m.Dir] = true
 	}
 }
 
 func TestComputeReleases_MajorFails(t *testing.T) {
+	t.Parallel()
+
 	entries := []Entry{{Type: "feature", Bump: "major", Description: "breaking", Modules: []string{"."}}}
 	_, err := ComputeReleases(entries, map[string]SemVer{".": {1, 0, 0}})
-	if err == nil {
-		t.Fatal("expected error for major bump")
-	}
-	if !strings.Contains(err.Error(), "major") {
-		t.Errorf("error %q should mention major", err)
-	}
-}
-
-func TestComputeReleases_UntaggedModuleStartsAtZero(t *testing.T) {
-	entries := []Entry{{Type: "feature", Description: "first", Modules: []string{"integrations/gin"}}}
-	releases, err := ComputeReleases(entries, map[string]SemVer{}) // no current tags
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(releases) != 1 || releases[0].Next != (SemVer{0, 1, 0}) {
-		t.Fatalf("untagged module minor bump = %v, want v0.1.0", releases[0].Next)
-	}
+	require.ErrorContains(t, err, "major")
 }
 
 func TestRenderNotes_MatchesModuleHighlightsFormat(t *testing.T) {
+	t.Parallel()
+
 	entries := []Entry{
 		{Type: "feature", Description: "Add slog-based request logging middleware.", Modules: []string{"."}},
 		{Type: "bugfix", Description: "Fix HMAC validation for empty request bodies.", Modules: []string{"."}},
@@ -168,155 +203,31 @@ func TestRenderNotes_MatchesModuleHighlightsFormat(t *testing.T) {
 	}
 	current := map[string]SemVer{".": {1, 0, 0}, "integrations/gin": {1, 0, 0}}
 	releases, err := ComputeReleases(entries, current)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := RenderNotes(entries, releases, "")
+	require.NoError(t, err)
 
 	want := "## Module Highlights\n" +
 		"* `github.com/shopware/sdk-go`: v1.1.0\n" +
 		"  * **Feature**: Add slog-based request logging middleware.\n" +
 		"  * **Bug Fix**: Fix HMAC validation for empty request bodies.\n" +
 		"* `github.com/shopware/sdk-go/integrations/gin`: integrations/gin/v1.0.1\n" +
-		"  * **Documentation**: Document router group usage.\n"
-
-	if got != want {
-		t.Errorf("notes mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
-	}
-}
-
-func TestCheckDependencies(t *testing.T) {
-	const (
-		coreImport   = "github.com/shopware/sdk-go"
-		clientImport = "github.com/shopware/sdk-go/clients/adminapi"
-	)
-	rel := func(dir string, next SemVer) Release {
-		m, _ := moduleByDir(dir)
-		return Release{Module: m, Next: next}
-	}
-	ginRelease := func(next SemVer) []Release {
-		return []Release{rel("integrations/gin", next)}
-	}
-	coreAndGin := func(coreNext, ginNext SemVer) []Release {
-		return []Release{rel(".", coreNext), rel("integrations/gin", ginNext)}
-	}
-	// req simulates the go.mod files: every module requires the given core
-	// version and client v1.0.0 (already tagged in the cases that use it).
-	req := func(core SemVer) RequiredVersionFunc {
-		return reqMap(map[string]SemVer{coreImport: core, clientImport: {1, 0, 0}})
-	}
-	tagged := func(m map[string]SemVer) map[string]SemVer {
-		m["clients/adminapi"] = SemVer{1, 0, 0}
-		return m
-	}
-
-	tests := []struct {
-		name     string
-		releases []Release
-		current  map[string]SemVer
-		required RequiredVersionFunc
-		wantErr  bool
-	}{
-		{
-			name:     "gin only, requires already-tagged core",
-			releases: ginRelease(SemVer{1, 0, 1}),
-			current:  tagged(map[string]SemVer{".": {1, 0, 0}}),
-			required: req(SemVer{1, 0, 0}), // <= current core -> ok
-		},
-		{
-			name:     "gin only, requires untagged future core -> fail",
-			releases: ginRelease(SemVer{1, 0, 1}),
-			current:  tagged(map[string]SemVer{".": {1, 0, 0}}),
-			required: req(SemVer{1, 1, 0}), // not tagged, core not releasing
-			wantErr:  true,
-		},
-		{
-			name:     "core+gin same run, gin requires the core being released",
-			releases: coreAndGin(SemVer{1, 1, 0}, SemVer{1, 0, 1}),
-			current:  tagged(map[string]SemVer{".": {1, 0, 0}, "integrations/gin": {1, 0, 0}}),
-			required: req(SemVer{1, 1, 0}), // == core.Next -> ok
-		},
-		{
-			name:     "core+gin same run, gin requires a different core version -> fail",
-			releases: coreAndGin(SemVer{1, 1, 0}, SemVer{1, 0, 1}),
-			current:  tagged(map[string]SemVer{".": {1, 0, 0}, "integrations/gin": {1, 0, 0}}),
-			required: req(SemVer{1, 2, 0}), // neither tagged nor being released
-			wantErr:  true,
-		},
-		{
-			name:     "client+core same run, core requires the client being released",
-			releases: []Release{rel("clients/adminapi", SemVer{1, 1, 0}), rel(".", SemVer{1, 4, 0})},
-			current:  map[string]SemVer{"clients/adminapi": {1, 0, 0}, ".": {1, 3, 0}},
-			required: reqMap(map[string]SemVer{clientImport: {1, 1, 0}}),
-		},
-		{
-			name:     "core only, requires untagged future client -> fail",
-			releases: []Release{rel(".", SemVer{1, 4, 0})},
-			current:  map[string]SemVer{"clients/adminapi": {1, 0, 0}, ".": {1, 3, 0}},
-			required: reqMap(map[string]SemVer{clientImport: {1, 1, 0}}),
-			wantErr:  true,
-		},
-		{
-			name:     "client+core same run, core pins a different client version -> fail",
-			releases: []Release{rel("clients/adminapi", SemVer{1, 0, 1}), rel(".", SemVer{1, 4, 0})},
-			current:  map[string]SemVer{"clients/adminapi": {1, 0, 0}, ".": {1, 3, 0}},
-			required: reqMap(map[string]SemVer{clientImport: {1, 1, 0}}), // pinned ahead as minor, fragments give patch
-			wantErr:  true,
-		},
-		{
-			name: "all three in one run (pin ahead)",
-			releases: []Release{
-				rel("clients/adminapi", SemVer{1, 1, 0}), rel(".", SemVer{1, 4, 0}), rel("integrations/gin", SemVer{1, 4, 0}),
-			},
-			current:  map[string]SemVer{"clients/adminapi": {1, 0, 0}, ".": {1, 3, 0}, "integrations/gin": {1, 3, 0}},
-			required: reqMap(map[string]SemVer{clientImport: {1, 1, 0}, coreImport: {1, 4, 0}}),
-		},
-		{
-			name:     "gin only, requires untagged future client -> fail",
-			releases: ginRelease(SemVer{1, 3, 1}),
-			current:  map[string]SemVer{"clients/adminapi": {1, 0, 0}, ".": {1, 3, 0}, "integrations/gin": {1, 3, 0}},
-			required: reqMap(map[string]SemVer{clientImport: {1, 1, 0}, coreImport: {1, 3, 0}}),
-			wantErr:  true,
-		},
-	}
-	for _, tt := range tests {
-		err := CheckDependencies(tt.releases, tt.current, tt.required)
-		if (err != nil) != tt.wantErr {
-			t.Errorf("%s: err=%v wantErr=%v", tt.name, err, tt.wantErr)
-		}
-	}
+		"  * **Documentation**: Document router group usage.\n" +
+		"  * **Dependency**: Require `github.com/shopware/sdk-go` v1.1.0.\n"
+	assert.Equal(t, want, RenderNotes(entries, releases, ""))
 }
 
 func TestRenderNotes_GeneralHighlightsOnlyFromInput(t *testing.T) {
-	entries := []Entry{{Type: "feature", Description: "New API.", Modules: []string{"."}}}
-	current := map[string]SemVer{".": {1, 0, 0}}
-	releases, _ := ComputeReleases(entries, current)
+	t.Parallel()
 
-	// With maintainer free text: section present, followed by Module Highlights.
-	withGeneral := RenderNotes(entries, releases, "Some **free** text.")
-	want := "## General Highlights\n\nSome **free** text.\n\n" +
-		"## Module Highlights\n" +
+	entries := []Entry{{Type: "feature", Description: "New API.", Modules: []string{"."}}}
+	releases, err := ComputeReleases(entries, map[string]SemVer{".": {1, 0, 0}})
+	require.NoError(t, err)
+
+	moduleHighlights := "## Module Highlights\n" +
 		"* `github.com/shopware/sdk-go`: v1.1.0\n" +
 		"  * **Feature**: New API.\n"
-	if withGeneral != want {
-		t.Errorf("with general text:\n--- got ---\n%s\n--- want ---\n%s", withGeneral, want)
-	}
 
-	// Without free text: no General Highlights section at all.
-	plain := RenderNotes(entries, releases, "")
-	if strings.Contains(plain, "General Highlights") {
-		t.Errorf("General Highlights must be omitted when no text is provided:\n%s", plain)
-	}
-	if !strings.HasPrefix(plain, "## Module Highlights\n") {
-		t.Errorf("Module Highlights must always be present and lead:\n%s", plain)
-	}
-}
-
-// reqMap returns a RequiredVersionFunc that serves the same requires for every
-// module directory; import paths not in the map are reported as not required.
-func reqMap(m map[string]SemVer) RequiredVersionFunc {
-	return func(_, importPath string) (SemVer, bool, error) {
-		v, ok := m[importPath]
-		return v, ok, nil
-	}
+	assert.Equal(t, "## General Highlights\n\nSome **free** text.\n\n"+moduleHighlights,
+		RenderNotes(entries, releases, "Some **free** text."))
+	assert.Equal(t, moduleHighlights, RenderNotes(entries, releases, ""),
+		"the section is omitted when no text is provided")
 }

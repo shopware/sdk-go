@@ -2,7 +2,8 @@
 
 Each user-visible change adds one small JSON file here describing what changed.
 At release time these fragments are collected into the GitHub Release notes and
-used to compute the next version of each module. Nothing is hand-written into a
+used to compute the next version of each module, so a pull request never changes
+these versions itself. Nothing is hand-written into a
 `CHANGELOG.md`, and fragments are **never edited after merge** — they are the
 historical record.
 
@@ -57,7 +58,7 @@ still call the tool directly, e.g. `cd tools && go run ./changelog new` or
 
 **General Highlights** (repo-wide headline notes at the top of a release) are not
 driven by fragments — they come only from optional free text the maintainer
-enters when running the release workflow. When left blank, the section is omitted.
+enters when running the *Prepare release* workflow. When left blank, the section is omitted.
 
 **Major versions** are not automated (they need a `/vN` module-path migration) —
-a `major` bump makes the release workflow stop with instructions.
+a `major` bump makes the *Prepare release* workflow stop with instructions.

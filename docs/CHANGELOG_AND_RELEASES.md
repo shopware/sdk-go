@@ -1,27 +1,22 @@
 # Changelog & Releases
 
 This repository automates releases from small **changelog fragments**.
-Contributors drop one JSON file per user-visible change; a maintainer then runs
-a single workflow that derives the versions, generates the release notes, tags
-the affected modules, and publishes a GitHub Release.
-
-Nothing is hand-written into a `CHANGELOG.md`, and the release workflow never
-pushes a commit to a branch — it only creates tags and the Release.
+Contributors drop one JSON file per user-visible change. A maintainer then runs a
+workflow that turns the pending fragments into a release pull request with the new
+versions and the release notes. Merging it tags the modules and publishes a GitHub
+Release.
 
 ```
- contributor PR                          maintainer
- ┌──────────────┐   merge to main   ┌─────────────────────────┐
- │ + .changelog │ ────────────────▶ │ Actions ▸ Release ▸ Run  │
- │   /<id>.json │                   └───────────┬─────────────┘
- └──────────────┘                               │
-                                                ▼
-             versions derived from fragments ▸ module tags (dependency order)
-                                                ▸ umbrella GitHub Release
+ feature PR                    release PR                      published
+ ┌──────────────┐   merge     ┌────────────────────┐  merge   ┌──────────────────┐
+ │ + .changelog │ ──────────▶ │ versions, go.sum,  │ ───────▶ │ module tags and  │
+ │   /<id>.json │  Prepare    │ go.work, notes     │ Release  │ GitHub Release   │
+ └──────────────┘  release ▸  └────────────────────┘          └──────────────────┘
 ```
 
-The tooling lives in [`tools/changelog`](../tools/changelog) and the workflow in
-[`.github/workflows/release.yml`](../.github/workflows/release.yml). The tag and
-release-notes conventions are defined in [RELEASING.md](RELEASING.md).
+This page describes the fragments and how versions follow from them. The release process,
+the tag conventions and the GitHub setup are described in [RELEASING.md](RELEASING.md). The
+tooling lives in [`tools/changelog`](../tools/changelog).
 
 ---
 
@@ -56,7 +51,7 @@ make changelog ARGS='new --type feature --modules . --description "Add slog-base
 All wrap `go run ./tools/changelog` (see the [Makefile](../Makefile)); you can
 also call the tool directly, e.g. `cd tools && go run ./changelog new` (add
 `--major` for a major bump). Other targets: `make changelog-validate`,
-`make changelog-plan`, `make changelog-gen`.
+`make changelog-plan`, `make changelog-gen` (what the next release would contain).
 
 This writes `.changelog/<random-id>.json`. Commit it in your PR. Do not edit or
 delete fragments after merge — they are the historical record and are collected
@@ -95,8 +90,8 @@ by the next release.
 The **General Highlights** section (repo-wide headline notes at the top of a
 release — e.g. "the SDK was split into independently versioned modules") is not
 driven by changelog fragments. It comes only from optional free text the
-maintainer enters when running the release workflow, and is omitted when left
-blank. Every fragment belongs to one or more modules and renders under
+maintainer enters when running the *Prepare release* workflow, and is omitted when
+left blank. Every fragment belongs to one or more modules and renders under
 **Module Highlights**.
 
 ### Examples
@@ -113,83 +108,43 @@ Spanning several modules (one file, listed in each module's notes):
 { "type": "feature", "description": "Support context cancellation end to end.", "modules": [".", "integrations/gin"] }
 ```
 
-Admin API client change that the core picks up (pin ahead, see below):
+Admin API client change. Core and Gin are released as patches on their own, so list them
+only if the change is visible in their API as well:
 
 ```json
-{ "type": "feature", "description": "Add Sync API helpers.", "modules": ["clients/adminapi", "."] }
+{ "type": "feature", "description": "Add Sync API helpers.", "modules": ["clients/adminapi"] }
 ```
 
 ---
 
-## For maintainers: cutting a release
+## How versions are derived
 
-1. Open **Actions → Release → Run workflow**.
-2. Optionally fill **General Highlights** (markdown for repo-wide headline notes)
-   and/or tick **dry_run** to preview.
-3. Run it.
+The release contains the fragments added since the previous `release-*` tag.
 
-The workflow:
+- A module's next version is its latest tag, bumped by the highest level among its
+  fragments.
+- A module without fragments is released as a **patch** when a module it depends on is
+  released, and its notes say which version it now requires:
 
-- Selects the fragments added since the previous `release-*` tag.
-- **Derives versions**: each module's next version = its latest tag bumped by the
-  highest level among that module's fragments. Modules with no fragments are not
-  released.
-- **Fails if there is nothing to release** (no fragments since the last release).
-- **Fails on a `major` bump** — major versions require a manual `/vN`
-  module-path migration (see [RELEASING.md](RELEASING.md)) and are not automated.
-- Generates the notes in the **Module Highlights** format.
-- Enforces the **release-order guard** (below).
-- Creates and pushes annotated module tags in **dependency order**:
-  `clients/adminapi`, then core, then `integrations/gin`.
-- Creates the umbrella tag `release-YYYY-MM-DD` (with a `.2`, `.3`… suffix for
-  additional releases the same day) and publishes the GitHub Release.
-- Fetches the new versions through `proxy.golang.org`, so they are available to
-  `go get` and pkg.go.dev right away.
-- Warns when `go.work` still has `replace` directives (see below).
+  | Fragment for | Released |
+  |--------------|----------|
+  | `clients/adminapi` | client, core, Gin |
+  | `.` (core) | core, Gin |
+  | `integrations/gin` | Gin |
 
-### Release-order guard
+- A released module requires the newest version of its dependencies: the one released
+  with it, or else the latest tag. The examples are updated too.
+- A **major** bump stops the preparation. Major versions need a manual `/vN` module-path
+  migration (see [RELEASING.md](RELEASING.md#major-versions-v2)).
+- Without fragments there is nothing to release.
 
-Modules are tagged in the dependency order from [RELEASING.md](RELEASING.md#dependency-order):
+Dependency updates by Dependabot (`chore(deps)`) do not require a fragment, so they do not
+cause a release. To ship them, add a `dependency` fragment.
 
-```
-clients/adminapi  ←  sdk-go (core)  ←  integrations/gin
-```
+Run `make changelog-plan` to see the result for the current branch.
 
-When a dependent is released, every intra-repo version pinned in its `go.mod`
-(core → `clients/adminapi`; gin → core and `clients/adminapi`) must be **either
-already tagged or released in the same run at exactly that version**. So:
-
-- **core only, needs a newer, untagged client** → the workflow fails. Add a
-  `clients/adminapi` fragment so the client is released too, or pin the core to
-  an already tagged client version.
-- **client + core together**, with the core's `go.mod` requiring the client
-  version being released → passes (the client is tagged first).
-- **gin only, needs a newer, untagged core** → the workflow fails. Add a core
-  fragment, or land a PR that bumps `integrations/gin/go.mod`
-  (`go get github.com/shopware/sdk-go@vX.Y.Z`).
-- **core + gin together**, with gin's `go.mod` requiring the core version being
-  released → passes (core is tagged before gin).
-
-This is the automated form of the **pin ahead** flow in
-[RELEASING.md](RELEASING.md#a-pin-ahead-recommended): the feature PR pins the
-upcoming versions in `go.mod` (plus a temporary `replace` in `go.work` for each
-version that is not tagged yet), and the fragments must produce exactly those
-versions. Example: the core requires
-`clients/adminapi v1.1.0`, so the PR needs a client fragment with a **minor**
-bump (`feature`) — a `bugfix` fragment would compute `v1.0.1` and the guard
-stops the release. Run `make changelog-plan` before merging to check.
-
-### What is not committed
-
-The workflow creates only tags and the Release. `.changelog/` fragments are left
-in place (append-only history); versions are scoped by "added since the last
-`release-*` tag", so nothing needs to be deleted. An optional cleanup PR can
-prune old fragments later without changing any generated output.
-
-The temporary `go.work` replaces from a pin-ahead PR are not removed either:
-after the release, open a follow-up PR that drops them (step 6 of the
-[pin ahead checklist](RELEASING.md#a-pin-ahead-recommended)). The workflow prints a
-notice when `go.work` still has a `replace`.
+Fragments stay in `.changelog/` after the release (append-only history). An optional
+cleanup PR can delete old ones without changing any later release.
 
 ---
 

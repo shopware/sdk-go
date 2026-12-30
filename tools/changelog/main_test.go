@@ -1,9 +1,15 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
 
 func TestParseRequiredVersion(t *testing.T) {
-	const path = "github.com/shopware/sdk-go"
+	t.Parallel()
+
 	tests := []struct {
 		name    string
 		content string
@@ -34,17 +40,12 @@ func TestParseRequiredVersion(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		got, found, err := parseRequiredVersion([]byte(tt.content), path)
-		if err != nil {
-			t.Errorf("%s: unexpected error: %v", tt.name, err)
-			continue
-		}
-		if found != tt.found {
-			t.Errorf("%s: found=%v want %v", tt.name, found, tt.found)
-			continue
-		}
-		if found && got != tt.want {
-			t.Errorf("%s: got %v want %v", tt.name, got, tt.want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, found, err := parseRequiredVersion([]byte(tt.content), coreImportPath)
+			require.NoError(t, err)
+			assert.Equal(t, tt.found, found)
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }

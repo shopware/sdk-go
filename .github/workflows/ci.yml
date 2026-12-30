@@ -397,3 +397,40 @@ jobs:
             exit 1
           fi
           echo "Found ${ADDED} changelog fragment(s)."
+
+  # The release PR (prepare-release.yml) is generated. Its versions and checksums
+  # are only valid for the commit it is based on, so a stale or hand-edited one
+  # must not be merged. Other PRs do not touch .release/ and pass right away.
+  release-consistent:
+    name: Release PR is consistent
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history + all tags for version computation
+
+      - name: Look for release changes
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet "origin/${BASE}...HEAD" -- .release; then
+            echo "Not a release PR."
+            echo "release=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "release=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Setup Go
+        if: steps.changes.outputs.release == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Compare with a freshly prepared release
+        if: steps.changes.outputs.release == 'true'
+        run: go run ./tools/changelog prepare --check

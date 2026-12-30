@@ -109,12 +109,12 @@ Shopware). Pull requests that port code name the source repository.
 - Its types appear in the core module's public API (`App.NewClient` returns
   `*adminapi.Client`), so it follows the same stability rules as the core: `v1`
   and Semantic Versioning, breaking changes only through a new major version.
-- Release order when the core needs a new client version: tag
-  `clients/adminapi/…`, then bump the core requirement, then tag the core, then
-  `integrations/gin` if needed.
-- `go.work` has a `use` entry for the module. A temporary `replace` is needed only
-  while the core requires a version that is not tagged yet (see
-  [RELEASING.md](../RELEASING.md#pinning-an-unreleased-version)).
+- A client release also releases the core and `integrations/gin` as patches that require
+  the new client version. All of them are tagged on the same commit (see
+  [RELEASING.md](../RELEASING.md#release-workflow)).
+- `go.work` has a `use` entry for the module. The release tooling adds a `replace` for a
+  version that is not tagged yet (see
+  [RELEASING.md](../RELEASING.md#the-replace-directives-in-gowork)).
 
 ---
 

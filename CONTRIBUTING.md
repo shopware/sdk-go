@@ -70,6 +70,9 @@ help once it has been pushed to a public repository.
 - Add a changelog fragment for `feat`/`fix`/`docs`/`perf` PRs: `make changelog-new`.
   See [docs/CHANGELOG_AND_RELEASES.md](docs/CHANGELOG_AND_RELEASES.md). CI enforces
   this (bypass with the `skip-changelog` label).
+- Do not change the versions of this repository's own modules in `go.mod`, and do not add a
+  `replace` for them to `go.work`. The release pull request does that; see
+  [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Roadmap And Decisions
 
