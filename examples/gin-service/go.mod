@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/alicebob/miniredis/v2 v2.41.0
-	github.com/gin-gonic/gin v1.12.0
+	github.com/gin-gonic/gin v1.13.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/shopware/sdk-go v1.2.0
 	github.com/shopware/sdk-go/clients/adminapi v1.0.1
