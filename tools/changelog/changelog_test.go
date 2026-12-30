@@ -65,6 +65,7 @@ func TestEntryValidate(t *testing.T) {
 		{"bad type", Entry{Type: "nope", Description: "x", Modules: []string{"."}}, false},
 		{"bad bump", Entry{Type: "feature", Bump: "huge", Description: "x", Modules: []string{"."}}, false},
 		{"empty desc", Entry{Type: "feature", Description: "  ", Modules: []string{"."}}, false},
+		{"multi-line desc", Entry{Type: "feature", Description: "x\ny", Modules: []string{"."}}, false},
 		{"no modules", Entry{Type: "feature", Description: "x"}, false},
 		{"unknown module", Entry{Type: "feature", Description: "x", Modules: []string{"integrations/fiber"}}, false},
 	}
@@ -188,9 +189,9 @@ func TestModules_RegistryFollowsDependencyOrder(t *testing.T) {
 func TestComputeReleases_MajorFails(t *testing.T) {
 	t.Parallel()
 
-	entries := []Entry{{Type: "feature", Bump: "major", Description: "breaking", Modules: []string{"."}}}
+	entries := []Entry{{Type: "feature", Bump: "major", Description: "breaking", Modules: []string{"."}, File: "abc.json"}}
 	_, err := ComputeReleases(entries, map[string]SemVer{".": {1, 0, 0}})
-	require.ErrorContains(t, err, "major")
+	require.ErrorContains(t, err, ".changelog/abc.json requests a major release")
 }
 
 func TestRenderNotes_MatchesModuleHighlightsFormat(t *testing.T) {

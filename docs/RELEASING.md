@@ -48,6 +48,20 @@ module github.com/shopware/sdk-go/integrations/fiber/v2
 
 then tag `integrations/fiber/v2.0.0`. The same applies to the core module.
 
+Major versions are not automated. CI rejects a breaking change until a maintainer sets the
+label `major-release`, because from its merge on no module can be released with the
+workflows. To publish a major version:
+
+1. Release everything else first with the normal workflow, so that the major fragment is the
+   only one left.
+2. Merge the breaking PR. It contains a `major` fragment, the new module path with all
+   imports, the updated modules that depend on it, and the new `ImportPath` in the `Modules`
+   registry in `tools/changelog/changelog.go`.
+3. Tag the module, and every other module that changed with it, on the merge commit.
+4. Create the [GitHub Release](#github-releases) with its `release-YYYY-MM-DD` tag on the
+   same commit. This tag marks the fragments as released; without it, the workflows stay
+   blocked.
+
 ## Dependency order
 
 The modules depend on each other in one direction only
@@ -81,7 +95,9 @@ moment when a module requires a version that does not exist.
 
 3. **Review and merge** it like any other PR. Do not edit the branch by hand. To change the
    release, merge a PR with another fragment into `main`; the release PR is rebuilt on every
-   push to `main`. The CI job *Release PR is consistent* fails when the PR is stale.
+   push to `main`. GitHub only allows merging it when it is based on the latest `main`, and
+   the CI job *Release PR is consistent* verifies its content. A rebuild does not dismiss an
+   approval, so check the versions in the title again before merging.
 4. **Publish.** Merging starts the **Release** workflow. It verifies the merge commit, tags
    every module and the umbrella release on it, creates the
    [GitHub Release](#github-releases) and requests the new versions from
@@ -94,8 +110,11 @@ To cancel a release, close the pull request.
 - **The Release workflow failed.** Re-run it. Either all tags were pushed or none, and
   existing tags are left alone.
 - **The release commit does not verify.** Nothing was tagged. Run *Prepare release* again
-  and merge the new PR. If only checksums changed, the merge does not start the Release
-  workflow; start it with **Run workflow**.
+  and merge the new PR. If only checksums changed, merging does not start the Release
+  workflow; the PR description then asks you to start it with **Run workflow**.
+- **Prepare release failed.** Nothing was changed. A build error such as `undefined: ...`
+  usually means that a module uses new code of another module that has no fragment and is
+  therefore not released: add the missing fragment.
 - **A published version is broken.** Release a new patch version. Tags are never moved.
 
 ### Without the workflows
@@ -128,6 +147,7 @@ tags. The workflows therefore use a GitHub App instead of `GITHUB_TOKEN`:
    `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY`.
 4. Add *Release PR is consistent*, *Validate changelog fragments*, *Changelog entry
    required* and *Lint (tools)* to the required status checks.
+5. Create the labels `skip-changelog` and `major-release`.
 
 ## Local development & `go.work`
 
@@ -189,7 +209,8 @@ per change, labeled **Feature**, **Bug Fix**, **Documentation**, **Dependency**,
 
 `.github/workflows/ci.yml` runs lint, test, vulnerability scan, benchmarks and build per
 module via a matrix. Coverage gating runs for the core module and `clients/adminapi`. It also validates
-changelog fragments, requires one on user-visible PRs, and checks that a release PR is up to date.
+changelog fragments and checks that a release PR is up to date. `.github/workflows/changelog.yml`
+requires a fragment on user-visible PRs.
 
 ## Adding a new module
 

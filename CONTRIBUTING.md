@@ -14,9 +14,10 @@ Use Go 1.26 or newer. The SDK supports the two most recent major Go releases
 Use the latest patch release of your line, otherwise the `govulncheck` job will
 fail your pull request on standard-library advisories that are already fixed
 upstream. The exact patch CI builds with is pinned as `GO_VERSION` in
-[.github/workflows/ci.yml](.github/workflows/ci.yml) and mirrored by
-`ARG GO_VERSION` in [.devcontainer/Dockerfile](.devcontainer/Dockerfile) — keep
-the two in sync when bumping, and update the recommended patch in the README
+[.github/workflows/ci.yml](.github/workflows/ci.yml) and mirrored in the other
+workflows and by `ARG GO_VERSION` in
+[.devcontainer/Dockerfile](.devcontainer/Dockerfile) — keep them in sync when
+bumping (`git grep GO_VERSION`), and update the recommended patch in the README
 and SECURITY.md.
 
 ## Expected Checks
@@ -69,10 +70,13 @@ help once it has been pushed to a public repository.
 - For user-visible changes, update README or `/docs`.
 - Add a changelog fragment for `feat`/`fix`/`docs`/`perf` PRs: `make changelog-new`.
   See [docs/CHANGELOG_AND_RELEASES.md](docs/CHANGELOG_AND_RELEASES.md). CI enforces
-  this (bypass with the `skip-changelog` label).
+  this; maintainers can waive it with the `skip-changelog` label.
+- Discuss a breaking change in an issue first. CI rejects it until a maintainer sets the
+  label `major-release`.
 - Do not change the versions of this repository's own modules in `go.mod`, and do not add a
   `replace` for them to `go.work`. The release pull request does that; see
-  [docs/RELEASING.md](docs/RELEASING.md).
+  [docs/RELEASING.md](docs/RELEASING.md). `go mod tidy` cannot see code of another module
+  that is not released yet and may fail because of it; building and testing work.
 
 ## Roadmap And Decisions
 

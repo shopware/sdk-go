@@ -99,12 +99,15 @@ jobs:
         run: |
           set -euo pipefail
           GENERAL="${RUNNER_TEMP}/general.md"
-          if [[ -z "${GENERAL_INPUT}" && -n "${PR}" ]]; then
+          ARGS=(--general "${GENERAL}")
+          if [[ -n "${GENERAL_INPUT}" ]]; then
+            printf '%s\n' "${GENERAL_INPUT}" > "${GENERAL}"
+          elif [[ -n "${PR}" ]]; then
             git show "origin/${RELEASE_BRANCH}:.release/manifest.json" | jq -r '.general' > "${GENERAL}"
           else
-            printf '%s\n' "${GENERAL_INPUT}" > "${GENERAL}"
+            ARGS=() # keeps the text of a merged release that was not published
           fi
-          go run ./tools/changelog prepare --general-file "${GENERAL}"
+          go run ./tools/changelog prepare "${ARGS[@]}"
 
       # Created after the steps that download and build code. Pull requests opened
       # with this token start CI, unlike those opened with GITHUB_TOKEN.
@@ -139,7 +142,14 @@ jobs:
             cat .release/notes.md
             echo
             echo "---"
-            echo "Merging this pull request publishes the release. It is rebuilt on every push to \`main\`; do not edit the branch by hand. See [RELEASING.md](https://github.com/${GH_REPO}/blob/main/docs/RELEASING.md)."
+            if git diff --quiet origin/main HEAD -- .release/manifest.json; then
+              echo "> [!IMPORTANT]"
+              echo "> These versions were merged before but not published. Merging this pull request does **not** start the publication: run **Actions → Release → Run workflow** afterwards."
+            else
+              echo "Merging this pull request publishes the release."
+            fi
+            echo
+            echo "It is rebuilt on every push to \`main\`; do not edit the branch by hand. See [RELEASING.md](https://github.com/${GH_REPO}/blob/main/docs/RELEASING.md)."
           } > "${BODY}"
           if [[ -n "${PR}" ]]; then
             gh api --method PATCH "repos/${GH_REPO}/pulls/${PR}" -f title="${TITLE}" -F body=@"${BODY}" --jq '.html_url'

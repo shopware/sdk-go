@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"strings"
@@ -18,7 +19,10 @@ const (
 )
 
 func cmdPublish(args []string) error {
-	push := hasFlag(args, "push")
+	var push bool
+	if err := parseFlags(args, func(fs *flag.FlagSet) { fs.BoolVar(&push, "push", false, "") }); err != nil {
+		return err
+	}
 
 	m, err := manifestAtHead()
 	if err != nil {

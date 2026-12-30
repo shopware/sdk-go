@@ -146,13 +146,15 @@ type Entry struct {
 	Bump        string   `json:"bump,omitempty"`
 	Description string   `json:"description"`
 	Modules     []string `json:"modules"`
+	// File is the name of the fragment, used in error messages.
+	File string `json:"-"`
 }
 
 // Validate reports every problem with an entry (empty slice means valid).
 func (e Entry) Validate() []string {
 	var issues []string
 	if _, ok := label[changeType(e.Type)]; !ok {
-		issues = append(issues, fmt.Sprintf("invalid type %q", e.Type))
+		issues = append(issues, fmt.Sprintf("invalid type %q (want %s)", e.Type, joinTypes()))
 	}
 	if e.Bump != "" {
 		if _, err := parseBump(e.Bump); err != nil {
@@ -162,15 +164,34 @@ func (e Entry) Validate() []string {
 	if strings.TrimSpace(e.Description) == "" {
 		issues = append(issues, "description is required")
 	}
+	if strings.ContainsAny(e.Description, "\r\n") {
+		issues = append(issues, "description must be a single line")
+	}
 	if len(e.Modules) == 0 {
 		issues = append(issues, "at least one module is required")
 	}
 	for _, d := range e.Modules {
 		if _, ok := moduleByDir(d); !ok {
-			issues = append(issues, fmt.Sprintf("unknown module %q", d))
+			issues = append(issues, fmt.Sprintf("unknown module %q (want %s)", d, strings.Join(moduleDirs(), "|")))
 		}
 	}
 	return issues
+}
+
+func joinTypes() string {
+	names := make([]string, 0, len(moduleBulletOrder))
+	for _, t := range moduleBulletOrder {
+		names = append(names, string(t))
+	}
+	return strings.Join(names, "|")
+}
+
+func moduleDirs() []string {
+	dirs := make([]string, 0, len(Modules))
+	for _, m := range Modules {
+		dirs = append(dirs, m.Dir)
+	}
+	return dirs
 }
 
 // effectiveBump returns the bump an entry contributes: its explicit "bump" if
@@ -283,6 +304,10 @@ func ComputeReleases(entries []Entry, current map[string]SemVer) ([]Release, err
 	count := map[string]int{}
 	for _, e := range entries {
 		b := e.effectiveBump()
+		if b == bumpMajor {
+			return nil, fmt.Errorf("%s/%s requests a major release of %s; major releases are done by hand and stop all others until then (see \"Major versions\" in docs/RELEASING.md)",
+				changelogDirName, e.File, strings.Join(e.Modules, ", "))
+		}
 		for _, d := range e.Modules {
 			count[d]++
 			if b > maxBump[d] {
@@ -308,9 +333,6 @@ func ComputeReleases(entries []Entry, current map[string]SemVer) ([]Release, err
 		}
 		if b == bumpNone {
 			continue
-		}
-		if b == bumpMajor {
-			return nil, fmt.Errorf("module %q requests a major bump; major releases require a manual /vN module-path migration (see docs/RELEASING.md) and are not automated", m.Dir)
 		}
 		cur := current[m.Dir] // zero value v0.0.0 if module was never tagged
 		next[m.Dir] = cur.apply(b)

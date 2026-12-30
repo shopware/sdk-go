@@ -4,8 +4,8 @@ Each user-visible change adds one small JSON file here describing what changed.
 At release time these fragments are collected into the GitHub Release notes and
 used to compute the next version of each module, so a pull request never changes
 these versions itself. Nothing is hand-written into a
-`CHANGELOG.md`, and fragments are **never edited after merge** — they are the
-historical record.
+`CHANGELOG.md`. Until its release, a fragment can be corrected or deleted in a
+normal pull request.
 
 See the full guide: [docs/CHANGELOG_AND_RELEASES.md](../docs/CHANGELOG_AND_RELEASES.md).
 
@@ -27,12 +27,10 @@ make changelog-new-major
 Non-interactive:
 
 ```bash
-make changelog ARGS='new --type feature --modules . --description "Add slog-based request logging middleware."'
+go run ./tools/changelog new --type feature --modules . --description 'Add slog-based request logging middleware.'
 ```
 
-(All wrap `go run ./tools/changelog`; see the [Makefile](../Makefile). You can
-still call the tool directly, e.g. `cd tools && go run ./changelog new` or
-`... new --major`.)
+Use single quotes, so that the shell leaves backticks and `$` in the description alone.
 
 ## Fragment format
 

@@ -6,7 +6,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,6 +51,8 @@ func main() {
 		err = cmdPlan(os.Args[2:])
 	case "gen":
 		err = cmdGen(os.Args[2:])
+	case "check-pr":
+		err = cmdCheckPR(os.Args[2:])
 	case "prepare":
 		err = cmdPrepare(os.Args[2:])
 	case "publish":
@@ -60,8 +65,12 @@ func main() {
 		usage()
 		os.Exit(exitUsage)
 	}
+	if errors.Is(err, flag.ErrHelp) {
+		usage()
+		return
+	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		fmt.Fprintln(os.Stderr, annotation("error", err.Error()))
 		os.Exit(1)
 	}
 }
@@ -76,11 +85,14 @@ Usage:
       major bump (equivalent to --bump major).
   changelog validate [files...]
       Validate fragments (default: all under .changelog/). Used by CI.
+  changelog check-pr --title <title> [--labels <JSON array>] [--base <ref>]
+      Check that the current branch has the changelog entries a pull request
+      with this title needs. Used by CI; the base defaults to origin/main.
   changelog plan [--since <ref>]
       Print the modules that would be released and their next versions.
   changelog gen [--since <ref>] [--general <file>]
       Print the GitHub Release body (Module Highlights) to stdout.
-  changelog prepare [--general-file <file>] [--check]
+  changelog prepare [--general <file>] [--check]
       Write everything the release commit needs: versions in go.mod, go.sum and
       go.work, .release/manifest.json and .release/notes.md. With --check only
       verify that the current commit already contains exactly that.
@@ -99,12 +111,19 @@ See docs/CHANGELOG_AND_RELEASES.md.
 
 func cmdNew(args []string) error {
 	var typeF, bumpF, modulesF, descF string
-	bindFlags(args, map[string]*string{
-		"type": &typeF, "bump": &bumpF, "modules": &modulesF, "description": &descF,
-	})
 	// --major is sugar for --bump major. The interactive flow never prompts for
 	// it; breaking changes go through the dedicated `new --major` path.
-	major := hasFlag(args, "major")
+	var major bool
+	err := parseFlags(args, func(fs *flag.FlagSet) {
+		fs.StringVar(&typeF, "type", "", "")
+		fs.StringVar(&bumpF, "bump", "", "")
+		fs.StringVar(&modulesF, "modules", "", "")
+		fs.StringVar(&descF, "description", "", "")
+		fs.BoolVar(&major, "major", false, "")
+	})
+	if err != nil {
+		return err
+	}
 
 	interactive := typeF == "" && descF == "" && modulesF == ""
 	if interactive {
@@ -139,7 +158,7 @@ func cmdNew(args []string) error {
 	if err = os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stdout, "created", path)
+	fmt.Fprintf(os.Stdout, "created %s\n%s\n", path, data)
 	return nil
 }
 
@@ -147,11 +166,7 @@ func cmdNew(args []string) error {
 func promptNew() (string, string, string) {
 	r := bufio.NewReader(os.Stdin)
 
-	var dirs []string
-	for _, m := range Modules {
-		dirs = append(dirs, m.Dir)
-	}
-	fmt.Fprintf(os.Stdout, "Module(s) [%s] (comma-separated): ", strings.Join(dirs, ", "))
+	fmt.Fprintf(os.Stdout, "Module(s) [%s] (comma-separated): ", strings.Join(moduleDirs(), ", "))
 	modulesF := readLine(r)
 
 	fmt.Fprint(os.Stdout, "Type [feature, bugfix, documentation, dependency, release]: ")
@@ -207,7 +222,13 @@ func cmdValidate(args []string) error {
 
 func cmdPlan(args []string) error {
 	var since, format string
-	bindFlags(args, map[string]*string{"since": &since, "format": &format})
+	err := parseFlags(args, func(fs *flag.FlagSet) {
+		fs.StringVar(&since, "since", "", "")
+		fs.StringVar(&format, "format", "", "")
+	})
+	if err != nil {
+		return err
+	}
 
 	entries, releases, since, err := load(since)
 	if err != nil {
@@ -256,7 +277,13 @@ func cmdPlan(args []string) error {
 
 func cmdGen(args []string) error {
 	var since, generalFile string
-	bindFlags(args, map[string]*string{"since": &since, "general": &generalFile})
+	err := parseFlags(args, func(fs *flag.FlagSet) {
+		fs.StringVar(&since, "since", "", "")
+		fs.StringVar(&generalFile, "general", "", "")
+	})
+	if err != nil {
+		return err
+	}
 
 	entries, releases, since, err := load(since)
 	if err != nil {
@@ -305,6 +332,7 @@ func load(since string) ([]Entry, []Release, string, error) {
 			problems = append(problems, fmt.Sprintf("%s: %s", f, strings.Join(iss, "; ")))
 			continue
 		}
+		e.File = filepath.Base(f)
 		entries = append(entries, e)
 	}
 	if len(problems) > 0 {
@@ -334,7 +362,7 @@ func latestReleaseTag() (string, error) {
 }
 
 func errNothingToRelease(since string) error {
-	return fmt.Errorf("nothing to release: no fragments since %s", describeSince(since))
+	return fmt.Errorf("nothing to release: no committed fragments since %s", describeSince(since))
 }
 
 // parseRequiredVersion finds the version required for importPath in go.mod
@@ -387,8 +415,10 @@ func fragmentsSince(ref string) ([]string, error) {
 		return nil, err
 	}
 	// Run the diff *at the repo root* with a repo-relative pathspec. This makes
-	// the result independent of the caller's working directory.
-	out, err := git("-C", root, "diff", "--diff-filter=A", "--name-only", ref+"..HEAD", "--", changelogDirName)
+	// the result independent of the caller's working directory. Without
+	// --no-renames, Git may report a new fragment as the renamed copy of a similar
+	// one deleted since ref, and the filter would drop it.
+	out, err := git("-C", root, "diff", "--no-renames", "--diff-filter=A", "--name-only", ref+"..HEAD", "--", changelogDirName)
 	if err != nil {
 		return nil, err
 	}
@@ -503,36 +533,19 @@ func (c command) run(name string, args ...string) (string, error) {
 
 // ---- small helpers ---------------------------------------------------------
 
-// bindFlags binds --name value / --name=value string flags without pulling in
-// the flag package's usage noise. Unknown flags are ignored.
-func bindFlags(args []string, bind map[string]*string) {
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if !strings.HasPrefix(a, "--") {
-			continue
-		}
-		name := strings.TrimPrefix(a, "--")
-		var val string
-		if eq := strings.IndexByte(name, '='); eq >= 0 {
-			name, val = name[:eq], name[eq+1:]
-		} else if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
-			val = args[i+1]
-			i++
-		}
-		if p, ok := bind[name]; ok {
-			*p = val
-		}
+// parseFlags parses the flags registered by define. Unknown flags and leftover
+// arguments are errors: a mistyped flag must not change what is released.
+func parseFlags(args []string, define func(*flag.FlagSet)) error {
+	fs := flag.NewFlagSet("changelog", flag.ContinueOnError)
+	fs.SetOutput(io.Discard) // main reports the error
+	define(fs)
+	if err := fs.Parse(args); err != nil {
+		return err
 	}
-}
-
-// hasFlag reports whether --name is present in args (as --name or --name=...).
-func hasFlag(args []string, name string) bool {
-	for _, a := range args {
-		if a == "--"+name || strings.HasPrefix(a, "--"+name+"=") {
-			return true
-		}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
-	return false
+	return nil
 }
 
 func splitCSV(s string) []string {

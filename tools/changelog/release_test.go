@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,10 +91,12 @@ func (f *fixture) read(path string) string {
 	return string(b)
 }
 
+// fragment writes an entry in the same format as `changelog new`.
 func (f *fixture) fragment(id, typ string, modules ...string) {
 	f.t.Helper()
-	f.write(".changelog/"+id+".json",
-		`{"type": "`+typ+`", "description": "Change `+id+`.", "modules": ["`+strings.Join(modules, `", "`)+`"]}`)
+	data, err := json.MarshalIndent(Entry{Type: typ, Description: "Change " + id + ".", Modules: modules}, "", "  ")
+	require.NoError(f.t, err)
+	f.write(".changelog/"+id+".json", string(data)+"\n")
 }
 
 func (f *fixture) commit(message string) {
@@ -180,7 +183,7 @@ func TestPrepare_IsRepeatableAndDetectsStaleCommit(t *testing.T) {
 	f.commit("fix: core")
 	general := filepath.Join(t.TempDir(), "general.md")
 	require.NoError(t, os.WriteFile(general, []byte("Read <this> first.\n"), 0o600))
-	f.prepareAndCommit("--general-file", general)
+	f.prepareAndCommit("--general", general)
 
 	require.NoError(t, checkPrepared())
 	assert.Contains(t, f.read(notesPath), "Read <this> first.")
@@ -201,6 +204,49 @@ func TestPrepare_IsRepeatableAndDetectsStaleCommit(t *testing.T) {
 	assert.Contains(t, f.read(notesPath), "Read <this> first.", "the text is kept within one release")
 }
 
+// Deleting old fragments must not hide new ones that look similar to Git.
+func TestLoad_CountsNewFragmentsAfterCleanup(t *testing.T) {
+	f := newFixture(t)
+	require.NoError(t, os.Remove(".changelog/first.json"))
+	f.commit("chore: remove released fragments")
+	f.fragment("third", "release", "clients/adminapi", ".", "integrations/gin")
+	f.commit("feat: third")
+	require.NotEmpty(t, f.git("diff", "--name-only", "--diff-filter=R", f.since, "HEAD", "--", ".changelog"),
+		"the test needs fragments that Git takes for a rename")
+
+	entries, _, _, err := load("")
+	require.NoError(t, err)
+	assert.Len(t, entries, 1)
+
+	// Until the release, an entry can be corrected or removed.
+	f.fragment("third", "bugfix", ".")
+	f.commit("docs: correct the entry")
+	entries, _, _, err = load("")
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "bugfix", entries[0].Type)
+
+	require.NoError(t, os.Remove(".changelog/third.json"))
+	f.commit("revert: third")
+	entries, _, _, err = load("")
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+func TestCommands_RejectUnknownArguments(t *testing.T) {
+	f := newFixture(t)
+	f.fragment("core", "bugfix", ".")
+	f.commit("fix: core")
+
+	commands := map[string]func([]string) error{
+		"new": cmdNew, "plan": cmdPlan, "gen": cmdGen, "prepare": cmdPrepare, "publish": cmdPublish,
+	}
+	for name, run := range commands {
+		require.ErrorContains(t, run([]string{"--unknown", "x"}), "not defined", name)
+		require.ErrorContains(t, run([]string{"extra"}), "unexpected argument", name)
+	}
+}
+
 func TestPrepare_Errors(t *testing.T) {
 	f := newFixture(t)
 	require.ErrorContains(t, cmdPrepare(nil), "nothing to release")
@@ -219,8 +265,10 @@ func TestPublish(t *testing.T) {
 	require.ErrorContains(t, cmdPublish([]string{"--push"}), "is not on origin/main")
 
 	f.push()
-	require.NoError(t, cmdPublish(nil))
-	assert.Equal(t, before, f.remoteTags(), "nothing is pushed without --push")
+	for _, args := range [][]string{nil, {"--push=false"}} {
+		require.NoError(t, cmdPublish(args))
+		assert.Equal(t, before, f.remoteTags(), "nothing is pushed without --push")
+	}
 
 	require.NoError(t, cmdPublish([]string{"--push"}))
 	head := f.git("rev-parse", "HEAD")

@@ -25,7 +25,7 @@ tooling lives in [`tools/changelog`](../tools/changelog).
 A fragment is **required** for pull requests whose title type is `feat`, `fix`,
 `docs`, or `perf` (enforced by the `Changelog entry required` CI job). It is not
 required for `chore`, `ci`, `test`, `style`, or `build`. To bypass in a genuine
-edge case, apply the `skip-changelog` label to the PR.
+edge case, a maintainer applies the `skip-changelog` label to the PR.
 
 ### Create a fragment
 
@@ -45,17 +45,32 @@ make changelog-new-major
 Non-interactive:
 
 ```bash
-make changelog ARGS='new --type feature --modules . --description "Add slog-based request logging middleware."'
+go run ./tools/changelog new --type feature --modules . --description 'Add slog-based request logging middleware.'
 ```
 
-All wrap `go run ./tools/changelog` (see the [Makefile](../Makefile)); you can
-also call the tool directly, e.g. `cd tools && go run ./changelog new` (add
-`--major` for a major bump). Other targets: `make changelog-validate`,
+Use single quotes, so that the shell leaves backticks and `$` in the description alone.
+Add `--major` for a breaking change. Other targets: `make changelog-validate`,
 `make changelog-plan`, `make changelog-gen` (what the next release would contain).
 
-This writes `.changelog/<random-id>.json`. Commit it in your PR. Do not edit or
-delete fragments after merge — they are the historical record and are collected
-by the next release.
+This writes `.changelog/<random-id>.json`. Commit it in your PR.
+
+### What CI checks
+
+The job *Changelog entry required* runs `changelog check-pr`:
+
+- **A module you changed is in no fragment** → warning. Name every module whose users are
+  affected: a module that is not named may not be released. Changes in tests, examples and
+  docs do not count.
+- **The PR is a breaking change** (`!` in the title, or a `major` fragment) → fails until a
+  maintainer sets the label `major-release`. Major versions are released by hand and stop all
+  other releases until then, see [RELEASING.md](RELEASING.md#major-versions-v2). With the
+  label, the PR must contain a `major` fragment.
+
+### Correct a fragment
+
+Until it is released, a fragment can be corrected or deleted in a normal PR, for example to
+fix a typo or because the change was reverted. An open release PR is updated automatically.
+After the release, editing it has no effect: correct the text of the GitHub Release instead.
 
 ### Fragment schema
 
@@ -74,6 +89,9 @@ by the next release.
 | `bump` | no | Version increment: `patch`, `minor`, `major`. Defaults from `type` (below). Set `major` only for breaking changes. |
 | `description` | yes | Single-line markdown, shown verbatim in the notes. |
 | `modules` | yes | Repo-relative module dirs the change affects: `clients/adminapi`, `.` (core), `integrations/gin`. List several for a cross-module change. |
+
+Most types match the PR title: use `bugfix` for `fix`, `documentation` for `docs`, and
+`feature` or `bugfix` for `perf`, whichever describes the effect better.
 
 **Type → label / default bump:**
 
@@ -134,17 +152,18 @@ The release contains the fragments added since the previous `release-*` tag.
 
 - A released module requires the newest version of its dependencies: the one released
   with it, or else the latest tag. The examples are updated too.
-- A **major** bump stops the preparation. Major versions need a manual `/vN` module-path
-  migration (see [RELEASING.md](RELEASING.md#major-versions-v2)).
+- A **major** fragment stops the preparation for all modules. Major versions are released
+  by hand (see [RELEASING.md](RELEASING.md#major-versions-v2)).
 - Without fragments there is nothing to release.
 
 Dependency updates by Dependabot (`chore(deps)`) do not require a fragment, so they do not
 cause a release. To ship them, add a `dependency` fragment.
 
-Run `make changelog-plan` to see the result for the current branch.
+Run `make changelog-plan` to see the result for the current branch. It only counts
+committed fragments.
 
-Fragments stay in `.changelog/` after the release (append-only history). An optional
-cleanup PR can delete old ones without changing any later release.
+Fragments stay in `.changelog/` after the release. An optional cleanup PR can delete
+released ones without changing any later release.
 
 ---
 

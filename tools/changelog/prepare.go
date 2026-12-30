@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -54,10 +55,17 @@ type ManifestRelease struct {
 
 func cmdPrepare(args []string) error {
 	var generalFile string
-	bindFlags(args, map[string]*string{"general-file": &generalFile})
+	var check bool
+	err := parseFlags(args, func(fs *flag.FlagSet) {
+		fs.StringVar(&generalFile, "general", "", "")
+		fs.BoolVar(&check, "check", false, "")
+	})
+	if err != nil {
+		return err
+	}
 
-	if hasFlag(args, "check") {
-		if err := checkPrepared(); err != nil {
+	if check {
+		if err = checkPrepared(); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stdout, "ok: the release commit is up to date")
