@@ -1,0 +1,8 @@
+{
+  "filter": [
+    {"type": "range", "field": "stock", "parameters": {"gte": 0, "lt": 100}},
+    {"type": "range", "field": "weight", "parameters": {"gt": 0.5, "lte": 2}},
+    {"type": "range", "field": "createdAt", "parameters": {"gte": "2026-12-31 09:30:00.123"}},
+    {"type": "range", "field": "releaseDate", "parameters": {"lt": "2027-01-01"}}
+  ]
+}

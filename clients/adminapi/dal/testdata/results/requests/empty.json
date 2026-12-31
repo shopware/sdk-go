@@ -1,0 +1,22 @@
+{
+  "filter": [
+    {
+      "field": "productNumber",
+      "type": "prefix",
+      "value": "SDK-FIXTURE-"
+    }
+  ],
+  "includes": {
+    "product": [
+      "id"
+    ]
+  },
+  "limit": 1,
+  "sort": [
+    {
+      "field": "productNumber",
+      "order": "ASC"
+    }
+  ],
+  "total-count-mode": "exact"
+}

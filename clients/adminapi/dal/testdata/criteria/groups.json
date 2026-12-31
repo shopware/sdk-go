@@ -1,0 +1,26 @@
+{
+  "filter": [
+    {
+      "type": "multi",
+      "operator": "OR",
+      "queries": [
+        {"type": "equals", "field": "stock", "value": 0},
+        {
+          "type": "multi",
+          "operator": "AND",
+          "queries": [
+            {"type": "equals", "field": "active", "value": false},
+            {
+              "type": "not",
+              "operator": "OR",
+              "queries": [
+                {"type": "equals", "field": "ean", "value": null},
+                {"type": "prefix", "field": "name", "value": "Test"}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

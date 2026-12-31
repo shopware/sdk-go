@@ -1,0 +1,18 @@
+{
+  "aggregations": [
+    {"type": "avg", "name": "avg-price", "field": "price"},
+    {"type": "sum", "name": "sum-stock", "field": "stock"},
+    {"type": "count", "name": "manufacturers", "field": "manufacturerId"},
+    {"type": "min", "name": "first", "field": "createdAt"},
+    {"type": "max", "name": "last", "field": "createdAt"},
+    {"type": "stats", "name": "stock", "field": "stock"},
+    {"type": "entity", "name": "brands", "field": "manufacturerId", "definition": "product_manufacturer"},
+    {
+      "type": "range",
+      "name": "levels",
+      "field": "stock",
+      "ranges": [{"to": 10, "key": "low"}, {"from": 10, "to": 99.5}, {"from": 99.5}]
+    },
+    {"type": "range", "name": "temperatures", "field": "minTemperature", "ranges": [{"from": -10, "to": 0}]}
+  ]
+}
