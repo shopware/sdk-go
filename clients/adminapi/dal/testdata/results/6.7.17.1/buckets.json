@@ -1,0 +1,121 @@
+{
+  "total": 6,
+  "data": [
+    {
+      "id": "f1c70000000000000000000000000101",
+      "apiAlias": "product"
+    }
+  ],
+  "aggregations": {
+    "by-manufacturer": {
+      "name": "by-manufacturer",
+      "buckets": [
+        {
+          "key": "f1c70000000000000000000000000001",
+          "count": 3,
+          "total-stock": {
+            "extensions": [],
+            "name": "total-stock",
+            "sum": 35
+          },
+          "apiAlias": "aggregation_bucket"
+        },
+        {
+          "key": "f1c70000000000000000000000000002",
+          "count": 2,
+          "total-stock": {
+            "extensions": [],
+            "name": "total-stock",
+            "sum": 115
+          },
+          "apiAlias": "aggregation_bucket"
+        },
+        {
+          "key": "",
+          "count": 1,
+          "total-stock": {
+            "extensions": [],
+            "name": "total-stock",
+            "sum": 0
+          },
+          "apiAlias": "aggregation_bucket"
+        }
+      ],
+      "apiAlias": "by-manufacturer_aggregation"
+    },
+    "per-month": {
+      "name": "per-month",
+      "buckets": [
+        {
+          "key": "2026-10",
+          "count": 2,
+          "month-manufacturers": {
+            "extensions": [],
+            "name": "month-manufacturers",
+            "buckets": [
+              {
+                "extensions": [],
+                "key": "f1c70000000000000000000000000001",
+                "count": 2,
+                "average": {
+                  "extensions": [],
+                  "name": "average",
+                  "avg": 10.875
+                }
+              }
+            ]
+          },
+          "apiAlias": "aggregation_bucket"
+        },
+        {
+          "key": "2026-11",
+          "count": 1,
+          "month-manufacturers": {
+            "extensions": [],
+            "name": "month-manufacturers",
+            "buckets": [
+              {
+                "extensions": [],
+                "key": "f1c70000000000000000000000000001",
+                "count": 1,
+                "average": {
+                  "extensions": [],
+                  "name": "average",
+                  "avg": 50.25
+                }
+              }
+            ]
+          },
+          "apiAlias": "aggregation_bucket"
+        },
+        {
+          "key": "2026-11",
+          "count": 2,
+          "month-manufacturers": {
+            "extensions": [],
+            "name": "month-manufacturers",
+            "buckets": [
+              {
+                "extensions": [],
+                "key": "f1c70000000000000000000000000002",
+                "count": 2,
+                "average": {
+                  "extensions": [],
+                  "name": "average",
+                  "avg": 109.75
+                }
+              }
+            ]
+          },
+          "apiAlias": "aggregation_bucket"
+        }
+      ],
+      "apiAlias": "per-month_aggregation"
+    },
+    "nothing": {
+      "name": "nothing",
+      "buckets": [],
+      "apiAlias": "nothing_aggregation"
+    }
+  }
+}

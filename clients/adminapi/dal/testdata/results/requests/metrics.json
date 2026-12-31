@@ -1,0 +1,157 @@
+{
+  "aggregations": [
+    {
+      "field": "price",
+      "name": "avg-price",
+      "type": "avg"
+    },
+    {
+      "field": "stock",
+      "name": "sum-stock",
+      "type": "sum"
+    },
+    {
+      "field": "manufacturerId",
+      "name": "manufacturers",
+      "type": "count"
+    },
+    {
+      "field": "price",
+      "name": "lowest-price",
+      "type": "min"
+    },
+    {
+      "field": "stock",
+      "name": "highest-stock",
+      "type": "max"
+    },
+    {
+      "field": "releaseDate",
+      "name": "last-release",
+      "type": "max"
+    },
+    {
+      "field": "weight",
+      "name": "weight",
+      "type": "stats"
+    },
+    {
+      "aggregation": {
+        "field": "weight",
+        "name": "no-records",
+        "type": "stats"
+      },
+      "filter": [
+        {
+          "field": "productNumber",
+          "type": "equals",
+          "value": "SDK-FIXTURE-NOTHING"
+        }
+      ],
+      "name": "filter-no-records",
+      "type": "filter"
+    },
+    {
+      "field": "price",
+      "name": "levels",
+      "ranges": [
+        {
+          "key": "low",
+          "to": 10
+        },
+        {
+          "from": 10,
+          "to": 99.5
+        },
+        {
+          "from": 99.5
+        }
+      ],
+      "type": "range"
+    },
+    {
+      "field": "stock",
+      "name": "numbered-levels",
+      "ranges": [
+        {
+          "key": "0",
+          "to": 10
+        },
+        {
+          "from": 10,
+          "key": "1"
+        }
+      ],
+      "type": "range"
+    },
+    {
+      "aggregation": {
+        "field": "stock",
+        "name": "no-levels",
+        "ranges": [
+          {
+            "key": "low",
+            "to": 10
+          }
+        ],
+        "type": "range"
+      },
+      "filter": [
+        {
+          "field": "productNumber",
+          "type": "equals",
+          "value": "SDK-FIXTURE-NOTHING"
+        }
+      ],
+      "name": "filter-no-levels",
+      "type": "filter"
+    },
+    {
+      "definition": "product_manufacturer",
+      "field": "manufacturerId",
+      "name": "brands",
+      "type": "entity"
+    },
+    {
+      "aggregation": {
+        "definition": "product_manufacturer",
+        "field": "manufacturerId",
+        "name": "no-brands",
+        "type": "entity"
+      },
+      "filter": [
+        {
+          "field": "productNumber",
+          "type": "equals",
+          "value": "SDK-FIXTURE-NOTHING"
+        }
+      ],
+      "name": "filter-no-brands",
+      "type": "filter"
+    }
+  ],
+  "filter": [
+    {
+      "field": "productNumber",
+      "type": "prefix",
+      "value": "SDK-FIXTURE-"
+    }
+  ],
+  "includes": {
+    "product": [
+      "id"
+    ],
+    "product_manufacturer": [
+      "id",
+      "name"
+    ]
+  },
+  "limit": 1,
+  "sort": [
+    {
+      "field": "productNumber",
+      "order": "ASC"
+    }
+  ],
+  "total-count-mode": "exact"
+}

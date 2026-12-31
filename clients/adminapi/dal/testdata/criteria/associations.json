@@ -1,0 +1,19 @@
+{
+  "limit": 10,
+  "associations": {
+    "deliveries": {},
+    "lineItems": {
+      "limit": 5,
+      "filter": [{"type": "equals", "field": "type", "value": "product"}],
+      "sort": [{"field": "position", "order": "ASC"}],
+      "associations": {
+        "product": {
+          "associations": {
+            "media": {"limit": 1},
+            "manufacturer": {}
+          }
+        }
+      }
+    }
+  }
+}

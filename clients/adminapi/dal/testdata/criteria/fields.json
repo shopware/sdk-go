@@ -1,0 +1,9 @@
+{
+  "grouping": ["displayGroup"],
+  "fields": ["id", "manufacturer.name"],
+  "includes": {
+    "product": ["id", "name", "manufacturer"],
+    "product_manufacturer": ["name"]
+  },
+  "excludes": {"product_media": ["media"]}
+}

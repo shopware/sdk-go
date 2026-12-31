@@ -1,0 +1,88 @@
+{
+  "aggregations": [
+    {
+      "aggregation": {
+        "field": "stock",
+        "name": "total-stock",
+        "type": "sum"
+      },
+      "field": "manufacturerId",
+      "name": "by-manufacturer",
+      "sort": {
+        "field": "_count",
+        "order": "DESC"
+      },
+      "type": "terms"
+    },
+    {
+      "aggregation": {
+        "aggregation": {
+          "aggregation": {
+            "field": "price",
+            "name": "average",
+            "type": "avg"
+          },
+          "field": "manufacturerId",
+          "name": "month-manufacturers",
+          "type": "terms"
+        },
+        "field": "releaseDate",
+        "format": "Y-m",
+        "interval": "month",
+        "name": "per-month",
+        "type": "histogram"
+      },
+      "filter": [
+        {
+          "operator": "AND",
+          "queries": [
+            {
+              "field": "releaseDate",
+              "type": "equals",
+              "value": null
+            }
+          ],
+          "type": "not"
+        }
+      ],
+      "name": "filter-with-date",
+      "type": "filter"
+    },
+    {
+      "aggregation": {
+        "field": "manufacturerId",
+        "name": "nothing",
+        "type": "terms"
+      },
+      "filter": [
+        {
+          "field": "productNumber",
+          "type": "equals",
+          "value": "SDK-FIXTURE-NOTHING"
+        }
+      ],
+      "name": "filter-nothing",
+      "type": "filter"
+    }
+  ],
+  "filter": [
+    {
+      "field": "productNumber",
+      "type": "prefix",
+      "value": "SDK-FIXTURE-"
+    }
+  ],
+  "includes": {
+    "product": [
+      "id"
+    ]
+  },
+  "limit": 1,
+  "sort": [
+    {
+      "field": "productNumber",
+      "order": "ASC"
+    }
+  ],
+  "total-count-mode": "exact"
+}

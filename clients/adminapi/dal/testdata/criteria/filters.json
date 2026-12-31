@@ -1,0 +1,16 @@
+{
+  "filter": [
+    {"type": "equals", "field": "active", "value": true},
+    {"type": "equals", "field": "parentId", "value": null},
+    {"type": "equalsAny", "field": "id", "value": ["a", "b"]},
+    {"type": "equalsAny", "field": "stock", "value": [0, 5]},
+    {"type": "equalsAny", "field": "position", "value": [1, 2]},
+    {"type": "equalsAll", "field": "properties.id", "value": ["red", "large"]},
+    {"type": "contains", "field": "name", "value": "shirt"},
+    {"type": "prefix", "field": "productNumber", "value": "SW-"},
+    {"type": "suffix", "field": "productNumber", "value": "-XL"}
+  ],
+  "post-filter": [
+    {"type": "equals", "field": "manufacturer.name", "value": "Shopware"}
+  ]
+}

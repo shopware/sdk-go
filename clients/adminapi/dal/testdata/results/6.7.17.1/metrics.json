@@ -1,0 +1,102 @@
+{
+  "total": 6,
+  "data": [
+    {
+      "id": "f1c70000000000000000000000000101",
+      "apiAlias": "product"
+    }
+  ],
+  "aggregations": {
+    "avg-price": {
+      "name": "avg-price",
+      "avg": 50.25,
+      "apiAlias": "avg-price_aggregation"
+    },
+    "sum-stock": {
+      "name": "sum-stock",
+      "sum": 150,
+      "apiAlias": "sum-stock_aggregation"
+    },
+    "manufacturers": {
+      "name": "manufacturers",
+      "count": 2,
+      "apiAlias": "manufacturers_aggregation"
+    },
+    "lowest-price": {
+      "name": "lowest-price",
+      "min": "1.5000",
+      "apiAlias": "lowest-price_aggregation"
+    },
+    "highest-stock": {
+      "name": "highest-stock",
+      "max": "99",
+      "apiAlias": "highest-stock_aggregation"
+    },
+    "last-release": {
+      "name": "last-release",
+      "max": "2026-11-30 23:30:00.000",
+      "apiAlias": "last-release_aggregation"
+    },
+    "weight": {
+      "name": "weight",
+      "min": "0.500000",
+      "max": "12.250000",
+      "avg": 4,
+      "sum": 20,
+      "apiAlias": "weight_aggregation"
+    },
+    "no-records": {
+      "name": "no-records",
+      "min": null,
+      "max": null,
+      "avg": null,
+      "sum": null,
+      "apiAlias": "no-records_aggregation"
+    },
+    "levels": {
+      "name": "levels",
+      "ranges": {
+        "low": 1,
+        "10-99.5": 3,
+        "99.5-*": 2
+      },
+      "apiAlias": "levels_aggregation"
+    },
+    "numbered-levels": {
+      "name": "numbered-levels",
+      "ranges": [
+        2,
+        4
+      ],
+      "apiAlias": "numbered-levels_aggregation"
+    },
+    "no-levels": {
+      "name": "no-levels",
+      "ranges": {
+        "low": 0
+      },
+      "apiAlias": "no-levels_aggregation"
+    },
+    "brands": {
+      "name": "brands",
+      "entities": [
+        {
+          "name": "Shopware",
+          "id": "f1c70000000000000000000000000001",
+          "apiAlias": "product_manufacturer"
+        },
+        {
+          "name": "Acme",
+          "id": "f1c70000000000000000000000000002",
+          "apiAlias": "product_manufacturer"
+        }
+      ],
+      "apiAlias": "brands_aggregation"
+    },
+    "no-brands": {
+      "name": "no-brands",
+      "entities": [],
+      "apiAlias": "no-brands_aggregation"
+    }
+  }
+}

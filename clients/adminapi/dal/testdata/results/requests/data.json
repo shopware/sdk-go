@@ -1,0 +1,17 @@
+[
+  {"key": "tax", "entity": "tax", "action": "upsert", "payload": [
+    {"id": "f1c70000000000000000000000000003", "name": "SDK fixture", "taxRate": 19, "position": 1}
+  ]},
+  {"key": "manufacturers", "entity": "product_manufacturer", "action": "upsert", "payload": [
+    {"id": "f1c70000000000000000000000000001", "name": "Shopware"},
+    {"id": "f1c70000000000000000000000000002", "name": "Acme"}
+  ]},
+  {"key": "products", "entity": "product", "action": "upsert", "payload": [
+    {"id": "f1c70000000000000000000000000101", "productNumber": "SDK-FIXTURE-1", "name": "SDK fixture 1", "taxId": "f1c70000000000000000000000000003", "price": [{"currencyId": "b7d2554b0ce847cd82f3ac9bd1c0dfca", "gross": 1.5, "net": 1.5, "linked": false}], "stock": 5, "weight": 0.5, "manufacturerId": "f1c70000000000000000000000000001", "releaseDate": "2026-10-15T09:30:00.123+00:00"},
+    {"id": "f1c70000000000000000000000000102", "productNumber": "SDK-FIXTURE-2", "name": "SDK fixture 2", "taxId": "f1c70000000000000000000000000003", "price": [{"currencyId": "b7d2554b0ce847cd82f3ac9bd1c0dfca", "gross": 20.25, "net": 20.25, "linked": false}], "stock": 10, "weight": 2.25, "manufacturerId": "f1c70000000000000000000000000001", "releaseDate": "2026-10-20T00:00:00.000+00:00"},
+    {"id": "f1c70000000000000000000000000103", "productNumber": "SDK-FIXTURE-3", "name": "SDK fixture 3", "taxId": "f1c70000000000000000000000000003", "price": [{"currencyId": "b7d2554b0ce847cd82f3ac9bd1c0dfca", "gross": 50.25, "net": 50.25, "linked": false}], "stock": 20, "weight": 4, "manufacturerId": "f1c70000000000000000000000000001", "releaseDate": "2026-11-05T00:00:00.000+00:00"},
+    {"id": "f1c70000000000000000000000000104", "productNumber": "SDK-FIXTURE-4", "name": "SDK fixture 4", "taxId": "f1c70000000000000000000000000003", "price": [{"currencyId": "b7d2554b0ce847cd82f3ac9bd1c0dfca", "gross": 99.5, "net": 99.5, "linked": false}], "stock": 99, "weight": 12.25, "manufacturerId": "f1c70000000000000000000000000002", "releaseDate": "2026-11-10T00:00:00.000+00:00"},
+    {"id": "f1c70000000000000000000000000105", "productNumber": "SDK-FIXTURE-5", "name": "SDK fixture 5", "taxId": "f1c70000000000000000000000000003", "price": [{"currencyId": "b7d2554b0ce847cd82f3ac9bd1c0dfca", "gross": 120, "net": 120, "linked": false}], "stock": 16, "weight": 1, "manufacturerId": "f1c70000000000000000000000000002", "releaseDate": "2026-11-30T23:30:00.000+00:00"},
+    {"id": "f1c70000000000000000000000000106", "productNumber": "SDK-FIXTURE-6", "name": "SDK fixture 6", "taxId": "f1c70000000000000000000000000003", "price": [{"currencyId": "b7d2554b0ce847cd82f3ac9bd1c0dfca", "gross": 10, "net": 10, "linked": false}], "stock": 0}
+  ]}
+]

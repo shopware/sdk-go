@@ -1,0 +1,13 @@
+{
+  "term": "blue shirt",
+  "query": [
+    {"score": 500, "query": {"type": "contains", "field": "name", "value": "blue"}},
+    {"score": 0.5, "scoreField": "sales", "query": {"type": "equals", "field": "active", "value": true}},
+    {"query": {"type": "contains", "field": "name", "value": "shirt"}}
+  ],
+  "sort": [
+    {"field": "_score", "order": "DESC"},
+    {"field": "productNumber", "order": "ASC", "naturalSorting": true},
+    {"field": "productReviews.id", "order": "DESC", "type": "count"}
+  ]
+}

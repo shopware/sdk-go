@@ -1,0 +1,41 @@
+{
+  "aggregations": [
+    {"type": "terms", "name": "states", "field": "stateId"},
+    {
+      "type": "terms",
+      "name": "customers",
+      "field": "orderCustomer.customerId",
+      "limit": 10,
+      "sort": {"field": "_count", "order": "DESC"},
+      "aggregation": {"type": "sum", "name": "revenue", "field": "amountTotal"}
+    },
+    {
+      "type": "filter",
+      "name": "only-paid",
+      "filter": [{"type": "equals", "field": "transactions.stateMachineState.technicalName", "value": "paid"}],
+      "aggregation": {"type": "sum", "name": "paid", "field": "amountTotal"}
+    },
+    {"type": "histogram", "name": "per-day", "field": "orderDateTime", "interval": "day"},
+    {
+      "type": "histogram",
+      "name": "per-month",
+      "field": "orderDateTime",
+      "interval": "month",
+      "format": "Y-m",
+      "timeZone": "Europe/Berlin",
+      "sort": {"field": "orderDateTime", "order": "DESC"},
+      "aggregation": {
+        "type": "terms",
+        "name": "countries",
+        "field": "billingAddress.countryId",
+        "aggregation": {"type": "avg", "name": "average", "field": "amountTotal"}
+      }
+    },
+    {
+      "type": "filter",
+      "name": "active",
+      "filter": [{"type": "equals", "field": "active", "value": true}],
+      "aggregation": {"type": "count", "name": "count", "field": "id"}
+    }
+  ]
+}
